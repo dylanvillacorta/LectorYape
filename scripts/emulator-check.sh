@@ -20,7 +20,9 @@ set -euo pipefail
 #   TIMEOUT_SYNC_SEC=120         Tiempo limite para sincronizar tras reinicio/red/Doze (segundos)
 #   TIMEOUT_LOCAL_SEC=60         Tiempo limite para confirmar guardado local en Room (segundos)
 #   TIMEOUT_REBOOT_SVC_SEC=60    Tiempo limite para KeepaliveService tras BOOT_COMPLETED (segundos)
-#   TIMEOUT_LATIDO_SEC=60        Tiempo limite para verificar dispositivo en linea en /v1/estado (segundos)
+#   TIMEOUT_LATIDO_SEC=360       Tiempo limite para verificar dispositivo en linea en /v1/estado (segundos).
+#                                El latido se envia cada 300 s: si el ultimo salio con un pago aun pendiente,
+#                                pendientes solo llega a 0 en el siguiente latido, asi que se espera mas de un ciclo.
 #
 # Criterio de memoria (presupuesto de 50 MB de TOTAL PSS, del telefono de produccion, que usa el APK de release):
 #   - Si LECTORYAPE_KEYSTORE_PATH, LECTORYAPE_KEYSTORE_PASSWORD, LECTORYAPE_KEY_ALIAS y
@@ -63,7 +65,8 @@ TIMEOUT_RAFAGA_SEC="${TIMEOUT_RAFAGA_SEC:-180}"
 TIMEOUT_SYNC_SEC="${TIMEOUT_SYNC_SEC:-120}"
 TIMEOUT_LOCAL_SEC="${TIMEOUT_LOCAL_SEC:-60}"
 TIMEOUT_REBOOT_SVC_SEC="${TIMEOUT_REBOOT_SVC_SEC:-60}"
-TIMEOUT_LATIDO_SEC="${TIMEOUT_LATIDO_SEC:-60}"
+# 360 s: mas de un ciclo de latido (300 s); con 60 s fallaba si el ultimo latido salio con un pago pendiente.
+TIMEOUT_LATIDO_SEC="${TIMEOUT_LATIDO_SEC:-360}"
 
 LOCK_DIR="${TMPDIR:-/tmp}/lectoryape-emulator.lock"
 LOCK_HELD=0
