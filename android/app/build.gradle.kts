@@ -55,6 +55,9 @@ android {
         versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Paquete de Yape configurable en un solo lugar (validar en Etapa 1).
+        buildConfigField("String", "YAPE_PACKAGE_NAME", "\"com.bcp.innovacxion.yapeapp\"")
     }
 
     signingConfigs {
@@ -71,6 +74,8 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("boolean", "ALLOW_SHELL_NOTIFICATIONS", "true")
+            buildConfigField("boolean", "LOG_OTHER_PACKAGES", "true")
         }
         release {
             isMinifyEnabled = false
@@ -78,6 +83,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            buildConfigField("boolean", "ALLOW_SHELL_NOTIFICATIONS", "false")
+            buildConfigField("boolean", "LOG_OTHER_PACKAGES", "false")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
