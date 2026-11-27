@@ -1,0 +1,8 @@
+# Binarios y artefactos de compilación
+server/bin/
+*.exe
+*.out
+
+# Variables de entorno locales
+.env
+.env.local

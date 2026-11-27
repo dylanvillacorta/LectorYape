@@ -1,0 +1,44 @@
+services:
+  postgres:
+    image: postgres:18.6-alpine
+    environment:
+      POSTGRES_USER: lectoryape
+      POSTGRES_PASSWORD: lectoryape_dev_password
+      POSTGRES_DB: lectoryape
+    ports:
+      - "30621:5432"
+    volumes:
+      - postgres_dev_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lectoryape -d lectoryape"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  server:
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+      args:
+        VERSION: dev
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "30620:8080"
+    environment:
+      HTTP_ADDR: ":8080"
+      DATABASE_URL: "postgres://lectoryape:lectoryape_dev_password@postgres:5432/lectoryape?sslmode=disable"
+      # Tokens de ejemplo solo para desarrollo local (32+ caracteres). Nunca usar en producción.
+      TOKEN_APP: "dev-only-token-app-lectoryape-32chars-01"
+      TOKEN_LECTURA: "dev-only-token-lectura-lectoryape-32c-02"
+      UMBRAL_EN_LINEA: "15m"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/lectoryape-server", "-healthcheck"]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+
+volumes:
+  postgres_dev_data:
