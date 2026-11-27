@@ -12,10 +12,18 @@ import java.util.Collections
 import java.util.IdentityHashMap
 
 /**
- * Etapa 1: servicio de lectura de notificaciones para validar paquete y formato real de Yape.
- * En esta etapa NO guarda en Room, NO cancela notificaciones y NO realiza llamadas de red.
+ * Etapa 2: servicio de lectura y limpieza selectiva de notificaciones de Yape.
+ * Procesa las notificaciones escuchadas y cancela unicamente cada notificacion ya procesada
+ * mediante `cancelNotification(key)`, sin tocar otras apps.
  */
 class YapeNotificationListenerService : NotificationListenerService() {
+
+    internal var procesador: ProcesadorNotificacion = ProcesadorNotificacion { sbn ->
+        val record = NotificationRecordExtractor.toLogRecord(sbn)
+        NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
+            .forEach { line -> Log.i(LOG_TAG, line) }
+        ResultadoProcesamiento.CONFIRMADO
+    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -25,6 +33,31 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 "allowShell=${BuildConfig.ALLOW_SHELL_NOTIFICATIONS}, " +
                 "logOtherPackages=${BuildConfig.LOG_OTHER_PACKAGES}"
         )
+        val activas = try {
+            activeNotifications
+        } catch (ex: SecurityException) {
+            Log.w(LOG_TAG, "onListenerConnected: SecurityException al consultar getActiveNotifications()", ex)
+            null
+        } catch (ex: Exception) {
+            Log.e(
+                LOG_TAG,
+                "onListenerConnected: error al consultar getActiveNotifications(): ${ex.javaClass.simpleName}",
+                ex
+            )
+            null
+        }
+
+        if (activas == null) {
+            Log.w(LOG_TAG, "onListenerConnected: getActiveNotifications() devolvio null; sin activas por revisar")
+            return
+        }
+
+        Log.i(LOG_TAG, "onListenerConnected: revisando ${activas.size} notificaciones activas")
+        for (sbn in activas) {
+            if (sbn != null) {
+                manejarNotificacion(sbn, origen = "CONNECTED")
+            }
+        }
     }
 
     override fun onListenerDisconnected() {
@@ -34,6 +67,10 @@ class YapeNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        manejarNotificacion(sbn, origen = "POSTED")
+    }
+
+    private fun manejarNotificacion(sbn: StatusBarNotification, origen: String) {
         try {
             val policy = NotificationLogFormatter.resolveLogPolicy(
                 packageName = sbn.packageName,
@@ -41,25 +78,72 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 allowShell = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
                 logOtherPackages = BuildConfig.LOG_OTHER_PACKAGES
             )
-            when (policy) {
-                LogPolicy.IGNORE -> return
-                LogPolicy.SUMMARY_ONLY -> {
+
+            if (!LimpiadorNotificaciones.esPaqueteEscuchado(
+                    packageName = sbn.packageName,
+                    yapePackageName = BuildConfig.YAPE_PACKAGE_NAME,
+                    allowShell = BuildConfig.ALLOW_SHELL_NOTIFICATIONS
+                )
+            ) {
+                if (policy == LogPolicy.SUMMARY_ONLY) {
                     NotificationLogFormatter.splitForLogcat(
                         NotificationLogFormatter.formatOtherPackageSummary(
                             packageName = sbn.packageName,
                             postTimeMs = sbn.postTime,
-                            event = "POSTED"
+                            event = origen
                         )
                     ).forEach { line -> Log.d(LOG_TAG, line) }
+                    Log.d(
+                        LOG_TAG,
+                        "OMITIDA origen=$origen paquete=${sbn.packageName ?: "<null>"} " +
+                            "id=${sbn.id} key=${sbn.key ?: "<null>"} motivo=paquete no escuchado"
+                    )
                 }
-                LogPolicy.FULL -> {
-                    val record = NotificationRecordExtractor.toLogRecord(sbn)
-                    NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
-                        .forEach { line -> Log.i(LOG_TAG, line) }
-                }
+                return
             }
+
+            LimpiadorNotificaciones.procesarYLimpiar(
+                packageName = sbn.packageName,
+                yapePackageName = BuildConfig.YAPE_PACKAGE_NAME,
+                allowShell = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
+                isOngoing = sbn.isOngoing,
+                isClearable = sbn.isClearable,
+                key = sbn.key,
+                procesar = {
+                    try {
+                        procesador.procesar(sbn)
+                    } catch (ex: Exception) {
+                        Log.e(
+                            LOG_TAG,
+                            "Error al procesar notificacion origen=$origen key=${sbn.key}: ${ex.javaClass.simpleName}",
+                            ex
+                        )
+                        ResultadoProcesamiento.FALLIDO
+                    }
+                },
+                alCancelar = { key ->
+                    try {
+                        cancelNotification(key)
+                        Log.i(
+                            LOG_TAG,
+                            "CANCELADA origen=$origen paquete=${sbn.packageName} id=${sbn.id} key=$key"
+                        )
+                    } catch (ex: SecurityException) {
+                        Log.e(LOG_TAG, "SecurityException al cancelar key=$key", ex)
+                    } catch (ex: Exception) {
+                        Log.e(LOG_TAG, "Error al cancelar key=$key: ${ex.javaClass.simpleName}", ex)
+                    }
+                },
+                alOmitir = { motivo ->
+                    Log.i(
+                        LOG_TAG,
+                        "OMITIDA origen=$origen paquete=${sbn.packageName ?: "<null>"} " +
+                            "id=${sbn.id} key=${sbn.key ?: "<null>"} motivo=$motivo"
+                    )
+                }
+            )
         } catch (ex: Exception) {
-            Log.e(LOG_TAG, "Error al procesar notificacion POSTED: ${ex.javaClass.simpleName}", ex)
+            Log.e(LOG_TAG, "Error al manejar notificacion $origen: ${ex.javaClass.simpleName}", ex)
         }
     }
 

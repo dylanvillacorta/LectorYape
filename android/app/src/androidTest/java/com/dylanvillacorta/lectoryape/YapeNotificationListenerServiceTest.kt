@@ -2,6 +2,8 @@ package com.dylanvillacorta.lectoryape
 
 import android.Manifest
 import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
@@ -10,11 +12,13 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcel
+import android.os.ParcelFileDescriptor
 import android.os.Parcelable
 import android.text.SpannableString
 import android.text.style.StyleSpan
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter
 import com.dylanvillacorta.lectoryape.listener.NotificationRecordExtractor
 import com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService
@@ -142,6 +146,93 @@ class YapeNotificationListenerServiceTest {
         // Al leer keySet()/get() con el ClassLoader por defecto o fallar unparcel, no debe lanzar.
         val extracted = NotificationRecordExtractor.extractExtrasMap(unparceledBundle)
         assertTrue(extracted.isNotEmpty())
+    }
+
+    @Test
+    fun cancelaSoloNotificacionSimuladaDeShellYMantieneOtraApp() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+
+        val notificationManager = targetContext.getSystemService(NotificationManager::class.java)
+        val channelId = "test-otra-app"
+        notificationManager.createNotificationChannel(
+            NotificationChannel(channelId, "Pruebas otra app", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+
+        val otraAppNotifId = 9901
+        val shellTag = "yape-test-b08-${System.currentTimeMillis()}"
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runShellCommand(
+                    uiAutomation,
+                    "pm grant ${targetContext.packageName} ${Manifest.permission.POST_NOTIFICATIONS}"
+                )
+            }
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+
+            // Esperar brevemente a que el sistema enlace el NotificationListenerService.
+            Thread.sleep(1500)
+
+            // 1. Publicar una notificacion desde otro paquete (la propia app debug, distinta a Yape y shell).
+            val otraAppNotif = Notification.Builder(targetContext, channelId)
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("Otra app")
+                .setContentText("Mensaje de prueba que no debe cancelarse")
+                .build()
+            notificationManager.notify(otraAppNotifId, otraAppNotif)
+
+            assertTrue(
+                "La notificacion de otra app debe estar activa inicialmente",
+                esperarCondicion(timeoutMs = 5000) {
+                    notificationManager.activeNotifications.any { it.id == otraAppNotifId }
+                }
+            )
+
+            // 2. Publicar una notificacion simulada desde com.android.shell (paquete escuchado en debug).
+            runShellCommand(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext 'Juan Perez te envio S/ 25.50' " +
+                    "-t 'Yape!' $shellTag 'Juan Perez te envio S/ 25.50'"
+            )
+
+            // 3. Comprobar que la simulada de com.android.shell desaparece de las activas.
+            val shellCancelada = esperarCondicion(timeoutMs = 10000) {
+                val dump = runShellCommand(uiAutomation, "dumpsys notification --noredact")
+                dump.lineSequence().none { line ->
+                    line.contains("NotificationRecord(") && line.contains(shellTag)
+                }
+            }
+            assertTrue(
+                "La notificacion simulada ($shellTag) debio ser cancelada tras procesarse",
+                shellCancelada
+            )
+
+            // 4. Comprobar que la de la otra app sigue presente.
+            assertTrue(
+                "La notificacion de otra app ($otraAppNotifId) no debio cancelarse",
+                notificationManager.activeNotifications.any { it.id == otraAppNotifId }
+            )
+        } finally {
+            notificationManager.cancel(otraAppNotifId)
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+        }
+    }
+
+    private fun runShellCommand(uiAutomation: android.app.UiAutomation, command: String): String {
+        val pfd = uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+    }
+
+    private fun esperarCondicion(timeoutMs: Long, condicion: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condicion()) return true
+            Thread.sleep(250)
+        }
+        return condicion()
     }
 
     private class ThrowingToStringParcelable(private val value: String) : Parcelable {
