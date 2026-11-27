@@ -48,6 +48,12 @@ interface PagoDao {
     @Query("SELECT * FROM pagos ORDER BY post_time DESC, guardado_en DESC LIMIT :limite")
     fun observarRecientes(limite: Int = 500): Flow<List<PagoEntity>>
 
+    @Query(
+        "DELETE FROM pagos WHERE estado = '${PagoEntity.ESTADO_PUBLICADO}' " +
+            "AND publicado_en IS NOT NULL AND publicado_en < :corteEnMs"
+    )
+    suspend fun borrarPublicadosAnterioresA(corteEnMs: Long): Int
+
     /**
      * Inserta el pago con OnConflictStrategy.IGNORE y verifica explicitamente que la fila
      * exista en la tabla antes de confirmar el guardado.

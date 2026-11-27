@@ -21,6 +21,8 @@ import android.text.style.StyleSpan
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.IdempotenciaPagos
@@ -34,6 +36,7 @@ import com.dylanvillacorta.lectoryape.listener.ProcesadorNotificacion
 import com.dylanvillacorta.lectoryape.listener.ProcesadorPagoRoom
 import com.dylanvillacorta.lectoryape.listener.ResultadoProcesamiento
 import com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService
+import com.dylanvillacorta.lectoryape.sync.EncoladorLimpieza
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -443,6 +446,7 @@ class YapeNotificationListenerServiceTest {
                         override suspend fun contarPorEstado(estado: EstadoPago): Int = 0
                         override fun observarRecientes(limite: Int): kotlinx.coroutines.flow.Flow<List<PagoEntity>> =
                             kotlinx.coroutines.flow.emptyFlow()
+                        override suspend fun borrarPublicadosAnterioresA(corteEnMs: Long): Int = 0
                     }
                 },
                 configuracionProvider = { ConfiguracionLocal(targetContext) },
@@ -552,6 +556,72 @@ class YapeNotificationListenerServiceTest {
         } finally {
             limpiarNotificacionesShellSiQuedan(shellTag)
             db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun reconexionesDelListenerMantienenPeriodoDeLimpiezaSinReiniciarlo() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val wm = WorkManager.getInstance(targetContext)
+
+        try {
+            wm.cancelUniqueWork(EncoladorLimpieza.NOMBRE_TRABAJO_PERIODICO).result.get()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El NotificationListenerService debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val umbralPeriodoMs = System.currentTimeMillis() + java.util.concurrent.TimeUnit.HOURS.toMillis(1)
+            assertTrue(
+                "La limpieza diaria debio quedar programada para el siguiente periodo",
+                esperarCondicion(timeoutMs = 10000) {
+                    val info = wm.getWorkInfosForUniqueWork(EncoladorLimpieza.NOMBRE_TRABAJO_PERIODICO)
+                        .get()
+                        .firstOrNull()
+                    info != null &&
+                        info.state == WorkInfo.State.ENQUEUED &&
+                        info.nextScheduleTimeMillis > umbralPeriodoMs
+                }
+            )
+            val primero = wm.getWorkInfosForUniqueWork(EncoladorLimpieza.NOMBRE_TRABAJO_PERIODICO)
+                .get()
+                .single()
+
+            // Simular desconexion y reconexion del listener.
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+            Thread.sleep(150)
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El servicio debio reconectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+            Thread.sleep(250)
+
+            val trasReconexion = wm.getWorkInfosForUniqueWork(EncoladorLimpieza.NOMBRE_TRABAJO_PERIODICO).get()
+            assertEquals(1, trasReconexion.size)
+            val segundo = trasReconexion.single()
+            assertEquals(primero.id, segundo.id)
+            assertEquals(primero.nextScheduleTimeMillis, segundo.nextScheduleTimeMillis)
+            assertEquals(WorkInfo.State.ENQUEUED, segundo.state)
+        } finally {
+            wm.cancelUniqueWork(EncoladorLimpieza.NOMBRE_TRABAJO_PERIODICO).result.get()
             runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
             esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
         }
