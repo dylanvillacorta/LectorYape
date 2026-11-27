@@ -16,15 +16,20 @@ else
   exit 1
 fi
 
-OAPI_VERSION="${OAPI_CODEGEN_VERSION:-v2.6.0}"
+OAPI_VERSION="${OAPI_CODEGEN_VERSION:-v2.4.1}"
 
 cd "${ROOT_DIR}/server"
 mkdir -p internal/generated/api
 
+LOCAL_OAPI=""
 if command -v oapi-codegen >/dev/null 2>&1; then
-  oapi-codegen -config oapi-codegen.yaml ../contracts/openapi/openapi.yaml
+  LOCAL_OAPI="oapi-codegen"
 elif command -v oapi-codegen.exe >/dev/null 2>&1; then
-  oapi-codegen.exe -config oapi-codegen.yaml ../contracts/openapi/openapi.yaml
+  LOCAL_OAPI="oapi-codegen.exe"
+fi
+
+if [ -n "${LOCAL_OAPI}" ] && "${LOCAL_OAPI}" -version 2>/dev/null | tr -d '\r' | grep -qxF "${OAPI_VERSION}"; then
+  "${LOCAL_OAPI}" -config oapi-codegen.yaml ../contracts/openapi/openapi.yaml
 else
   "${GO_BIN}" run "github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@${OAPI_VERSION}" \
     -config oapi-codegen.yaml ../contracts/openapi/openapi.yaml

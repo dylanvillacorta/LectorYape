@@ -4,15 +4,15 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 )
 
 // Up aplica todas las migraciones SQL embebidas sobre Postgres usando goose.
 func Up(ctx context.Context, pool *pgxpool.Pool) error {
-	db := stdlib.OpenDBFromPool(pool)
+	db := database.OpenSQLDB(pool)
 	defer db.Close()
 
 	goose.SetBaseFS(migrations.FS)

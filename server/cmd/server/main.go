@@ -34,11 +34,16 @@ func main() {
 	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if err := run(logger); err != nil {
+		logger.Error("servidor terminado con error", "error", err)
+		os.Exit(1)
+	}
+}
 
+func run(logger *slog.Logger) error {
 	cfg, err := config.Load()
 	if err != nil {
-		logger.Error("error al cargar configuración", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("error al cargar configuración: %w", err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -46,29 +51,26 @@ func main() {
 
 	pool, err := database.NewPool(ctx, cfg.DatabaseURL)
 	if err != nil {
-		logger.Error("error al inicializar Postgres", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("error al inicializar Postgres: %w", err)
 	}
 	defer pool.Close()
 
 	if err := migrate.Up(ctx, pool); err != nil {
-		logger.Error("error al aplicar migraciones", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("error al aplicar migraciones: %w", err)
 	}
-
-	entClient := database.NewEntClient(pool)
-	defer entClient.Close()
 
 	router, err := newRouter(logger, cfg.TokenApp, cfg.TokenLectura, pool)
 	if err != nil {
-		logger.Error("error al construir router", "error", err)
-		os.Exit(1)
+		return fmt.Errorf("error al construir router: %w", err)
 	}
 
 	srv := &http.Server{
 		Addr:              cfg.HTTPAddr,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      15 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	errCh := make(chan error, 1)
@@ -83,18 +85,18 @@ func main() {
 	select {
 	case err := <-errCh:
 		if err != nil {
-			logger.Error("error en servidor HTTP", "error", err)
-			os.Exit(1)
+			return fmt.Errorf("error en servidor HTTP: %w", err)
 		}
+		return nil
 	case <-ctx.Done():
 		logger.Info("apagado ordenado iniciado")
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
-			logger.Error("error al apagar servidor HTTP", "error", err)
-			os.Exit(1)
+			return fmt.Errorf("error al apagar servidor HTTP: %w", err)
 		}
 		logger.Info("servidor detenido correctamente")
+		return nil
 	}
 }
 

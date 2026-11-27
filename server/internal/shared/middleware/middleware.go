@@ -2,22 +2,26 @@ package middleware
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/response"
+	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/gorillamux"
 )
 
 var (
-	errUnauthorized = errors.New("no autorizado")
-	errForbidden    = errors.New("prohibido")
+	errUnauthorized     = errors.New("no autorizado")
+	errForbidden        = errors.New("prohibido")
+	registerFormatsOnce sync.Once
 )
 
 // RecoverPanic recupera panics en handlers HTTP y responde 500 RFC 7807 sin exponer detalles internos.
@@ -39,6 +43,14 @@ func RecoverPanic(logger *slog.Logger) func(http.Handler) http.Handler {
 
 // OpenAPIValidator valida autenticación Bearer y esquema de cada petición contra el contrato embebido.
 func OpenAPIValidator(tokenApp, tokenLectura string) (func(http.Handler) http.Handler, error) {
+	if strings.TrimSpace(tokenApp) == "" || strings.TrimSpace(tokenLectura) == "" {
+		return nil, errors.New("los tokens de autenticación no pueden estar vacíos")
+	}
+
+	registerFormatsOnce.Do(func() {
+		openapi3.DefineStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(openapi3.FormatOfStringForUUIDOfRFC9562))
+	})
+
 	doc, err := api.GetSwagger()
 	if err != nil {
 		return nil, err
@@ -149,5 +161,13 @@ func parseBearerToken(header string) (string, bool) {
 }
 
 func constantTimeEqual(a, b string) bool {
-	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
+	if a == "" || b == "" {
+		return false
+	}
+	// Hash SHA-256 para comparar siempre 32 bytes sin filtrar diferencias de longitud por tiempo.
+	sumA := sha256.Sum256([]byte(a))
+	sumB := sha256.Sum256([]byte(b))
+	hashMatch := subtle.ConstantTimeCompare(sumA[:], sumB[:])
+	lenMatch := subtle.ConstantTimeEq(int32(len(a)), int32(len(b)))
+	return (hashMatch & lenMatch) == 1
 }

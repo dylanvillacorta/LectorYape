@@ -62,9 +62,25 @@ func TestLoadFromLookup_Errors(t *testing.T) {
 			},
 		},
 		{
+			name: "DATABASE_URL solo espacios",
+			env: map[string]string{
+				"DATABASE_URL":  "   ",
+				"TOKEN_APP":     validTokenApp,
+				"TOKEN_LECTURA": validTokenLectura,
+			},
+		},
+		{
 			name: "falta TOKEN_APP",
 			env: map[string]string{
 				"DATABASE_URL":  "postgres://localhost/db",
+				"TOKEN_LECTURA": validTokenLectura,
+			},
+		},
+		{
+			name: "TOKEN_APP solo espacios",
+			env: map[string]string{
+				"DATABASE_URL":  "postgres://localhost/db",
+				"TOKEN_APP":     "                                ",
 				"TOKEN_LECTURA": validTokenLectura,
 			},
 		},
@@ -73,6 +89,14 @@ func TestLoadFromLookup_Errors(t *testing.T) {
 			env: map[string]string{
 				"DATABASE_URL": "postgres://localhost/db",
 				"TOKEN_APP":    validTokenApp,
+			},
+		},
+		{
+			name: "TOKEN_LECTURA solo espacios",
+			env: map[string]string{
+				"DATABASE_URL":  "postgres://localhost/db",
+				"TOKEN_APP":     validTokenApp,
+				"TOKEN_LECTURA": "                                ",
 			},
 		},
 		{
@@ -106,6 +130,33 @@ func TestLoadFromLookup_Errors(t *testing.T) {
 				"TOKEN_APP":       validTokenApp,
 				"TOKEN_LECTURA":   validTokenLectura,
 				"UMBRAL_EN_LINEA": "no-es-duracion",
+			},
+		},
+		{
+			name: "UMBRAL_EN_LINEA cero",
+			env: map[string]string{
+				"DATABASE_URL":    "postgres://localhost/db",
+				"TOKEN_APP":       validTokenApp,
+				"TOKEN_LECTURA":   validTokenLectura,
+				"UMBRAL_EN_LINEA": "0s",
+			},
+		},
+		{
+			name: "UMBRAL_EN_LINEA negativo",
+			env: map[string]string{
+				"DATABASE_URL":    "postgres://localhost/db",
+				"TOKEN_APP":       validTokenApp,
+				"TOKEN_LECTURA":   validTokenLectura,
+				"UMBRAL_EN_LINEA": "-5m",
+			},
+		},
+		{
+			name: "UMBRAL_EN_LINEA menor a 1s",
+			env: map[string]string{
+				"DATABASE_URL":    "postgres://localhost/db",
+				"TOKEN_APP":       validTokenApp,
+				"TOKEN_LECTURA":   validTokenLectura,
+				"UMBRAL_EN_LINEA": "500ms",
 			},
 		},
 	}

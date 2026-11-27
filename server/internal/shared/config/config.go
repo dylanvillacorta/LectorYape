@@ -47,7 +47,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	tokenApp, _ := lookup("TOKEN_APP")
-	if tokenApp == "" {
+	if strings.TrimSpace(tokenApp) == "" {
 		return Config{}, errors.New("falta la variable obligatoria TOKEN_APP")
 	}
 	if len(tokenApp) < minTokenLength {
@@ -55,7 +55,7 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	tokenLectura, _ := lookup("TOKEN_LECTURA")
-	if tokenLectura == "" {
+	if strings.TrimSpace(tokenLectura) == "" {
 		return Config{}, errors.New("falta la variable obligatoria TOKEN_LECTURA")
 	}
 	if len(tokenLectura) < minTokenLength {

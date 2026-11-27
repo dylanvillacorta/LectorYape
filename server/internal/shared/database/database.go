@@ -2,12 +2,10 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
-	"entgo.io/ent/dialect"
-	entsql "entgo.io/ent/dialect/sql"
-	"github.com/dylanvillacorta/lectoryape/server/ent"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 )
@@ -32,17 +30,15 @@ func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// NewEntClient construye un cliente ent respaldado por el pool pgx.
-func NewEntClient(pool *pgxpool.Pool) *ent.Client {
-	db := stdlib.OpenDBFromPool(pool)
-	drv := entsql.OpenDB(dialect.Postgres, db)
-	return ent.NewClient(ent.Driver(drv))
+// OpenSQLDB expone un *sql.DB respaldado por el pool pgx (vía pgx stdlib).
+func OpenSQLDB(pool *pgxpool.Pool) *sql.DB {
+	return stdlib.OpenDBFromPool(pool)
 }
 
-// WithTx ejecuta fn dentro de una transacción ent, haciendo commit si tiene éxito
+// WithTx ejecuta fn dentro de una transacción SQL, haciendo commit si tiene éxito
 // o rollback si retorna error o ocurre un panic (propagando el panic).
-func WithTx(ctx context.Context, client *ent.Client, fn func(tx *ent.Tx) error) (err error) {
-	tx, err := client.Tx(ctx)
+func WithTx(ctx context.Context, db *sql.DB, fn func(tx *sql.Tx) error) (err error) {
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("error al iniciar transacción: %w", err)
 	}
@@ -55,7 +51,7 @@ func WithTx(ctx context.Context, client *ent.Client, fn func(tx *ent.Tx) error) 
 	}()
 
 	if err = fn(tx); err != nil {
-		if rbErr := tx.Rollback(); rbErr != nil {
+		if rbErr := tx.Rollback(); rbErr != nil && !errors.Is(rbErr, sql.ErrTxDone) {
 			return errors.Join(err, fmt.Errorf("error en rollback: %w", rbErr))
 		}
 		return err
