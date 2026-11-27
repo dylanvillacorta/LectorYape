@@ -44,6 +44,12 @@ interface PagoDao {
     @Query("SELECT COUNT(*) FROM pagos WHERE estado = :estado")
     suspend fun contarPorEstado(estado: EstadoPago): Int
 
+    @Query(
+        "DELETE FROM pagos WHERE estado = '${PagoEntity.ESTADO_PUBLICADO}' " +
+            "AND publicado_en IS NOT NULL AND publicado_en < :corteEnMs"
+    )
+    suspend fun borrarPublicadosAnterioresA(corteEnMs: Long): Int
+
     /**
      * Inserta el pago con OnConflictStrategy.IGNORE y verifica explicitamente que la fila
      * exista en la tabla antes de confirmar el guardado.

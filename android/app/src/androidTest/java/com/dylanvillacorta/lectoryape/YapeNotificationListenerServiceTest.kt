@@ -441,6 +441,7 @@ class YapeNotificationListenerServiceTest {
                         override suspend fun obtenerPorEstadoOrdenado(estado: EstadoPago): List<PagoEntity> = emptyList()
                         override suspend fun marcarPublicado(clave: String, seqServidor: Long, publicadoEn: Long): Int = 0
                         override suspend fun contarPorEstado(estado: EstadoPago): Int = 0
+                        override suspend fun borrarPublicadosAnterioresA(corteEnMs: Long): Int = 0
                     }
                 },
                 configuracionProvider = { ConfiguracionLocal(targetContext) },
