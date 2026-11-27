@@ -12,7 +12,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatoria}
       TOKEN_APP: ${TOKEN_APP:?TOKEN_APP es obligatoria}
       TOKEN_LECTURA: ${TOKEN_LECTURA:?TOKEN_LECTURA es obligatoria}
-      UMBRAL_EN_LINEA: ${UMBRAL_EN_LINEA:-}
+      UMBRAL_EN_LINEA: ${UMBRAL_EN_LINEA:-15m}
     networks:
       - proxy
     healthcheck:
