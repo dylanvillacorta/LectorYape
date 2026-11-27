@@ -39,16 +39,24 @@ class NotificationLogFormatterTest {
     }
 
     @Test
-    fun formatPostTimeLimaIsoConvierteAZonaLima() {
+    fun formatPostTimeLimaIsoConvierteAZonaLimaConValorFijo() {
         val epochMs = Instant.parse("2026-11-27T15:05:30Z").toEpochMilli()
+        assertEquals(1795791930000L, epochMs)
         assertEquals(
             "2026-11-27T10:05:30-05:00",
-            NotificationLogFormatter.formatPostTimeLimaIso(epochMs)
+            NotificationLogFormatter.formatPostTimeLimaIso(1795791930000L)
+        )
+
+        // Medianoche UTC corresponde a las 19:00 del dia anterior en America/Lima (-05:00).
+        val medianocheUtcMs = Instant.parse("2026-03-01T00:15:05.250Z").toEpochMilli()
+        assertEquals(
+            "2026-02-28T19:15:05.25-05:00",
+            NotificationLogFormatter.formatPostTimeLimaIso(medianocheUtcMs)
         )
     }
 
     @Test
-    fun formatCharSequenceManejaNulosSaltosDeLineaYTildesYSoles() {
+    fun formatCharSequenceManejaNulosSaltosDeLineaTildesYSolesYExcepciones() {
         assertEquals("<null>", NotificationLogFormatter.formatCharSequence(null))
 
         val customCharSeq: CharSequence = StringBuilder("María José\nte envió S/ 1,250.50\r\n¡Yapeo exitoso!")
@@ -56,6 +64,103 @@ class NotificationLogFormatterTest {
             "María José\\nte envió S/ 1,250.50\\r\\n¡Yapeo exitoso!",
             NotificationLogFormatter.formatCharSequence(customCharSeq)
         )
+
+        val brokenCharSeq = object : CharSequence {
+            override val length: Int get() = 1
+            override fun get(index: Int): Char = 'a'
+            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = "a"
+            override fun toString(): String = throw IllegalStateException("span roto")
+        }
+        val formattedBroken = NotificationLogFormatter.formatCharSequence(brokenCharSeq)
+        assertTrue(formattedBroken.contains("error al leer"))
+        assertTrue(formattedBroken.contains("IllegalStateException"))
+    }
+
+    @Test
+    fun formatExtraValueManejaMapsCiclosProfundidadYExcepciones() {
+        val nested = mapOf(
+            "claveB" to 42,
+            "claveA" to "S/ 10.00"
+        )
+        val (mapType, mapFormatted) = NotificationLogFormatter.formatExtraValue(nested)
+        assertTrue(mapFormatted.contains("claveA (String)=S/ 10.00"))
+        assertTrue(mapFormatted.contains("claveB (Integer)=42"))
+        assertTrue(mapType.isNotBlank())
+
+        val cyclicList = mutableListOf<Any?>("inicio")
+        cyclicList.add(cyclicList)
+        val (_, cyclicFormatted) = NotificationLogFormatter.formatExtraValue(cyclicList)
+        assertTrue(cyclicFormatted.contains("<referencia circular>"))
+
+        val brokenExtra = object {
+            override fun toString(): String = throw UnsupportedOperationException("parcelable roto")
+        }
+        val (_, brokenFormatted) = NotificationLogFormatter.formatExtraValue(brokenExtra)
+        assertTrue(brokenFormatted.contains("UnsupportedOperationException"))
+    }
+
+    @Test
+    fun splitForLogcatParteLineasLargasSinPerderDatosNiPartirSurrogados() {
+        val shortLine = "linea corta con S/ 15.00"
+        assertEquals(listOf(shortLine), NotificationLogFormatter.splitForLogcat(shortLine))
+
+        val longText = buildString {
+            repeat(600) { idx ->
+                append("Pago #$idx de Sofía Núñez por S/ 12.50 😀 ")
+            }
+        }
+        val parts = NotificationLogFormatter.splitForLogcat(longText, maxLineLength = 200)
+        assertTrue(parts.size > 1)
+        parts.forEach { part ->
+            assertTrue("Excede caracteres: ${part.length}", part.length <= 200)
+            assertTrue("Excede bytes UTF-8", part.toByteArray(Charsets.UTF_8).size <= 200)
+            // Verifica que no haya surrogados huerfanos al inicio o final
+            assertFalse(Character.isHighSurrogate(part.last()))
+        }
+        val reconstructed = parts.joinToString(separator = "") { part ->
+            part.replaceFirst(Regex("^\\[\\d+/\\d+] "), "")
+        }
+        assertEquals(longText, reconstructed)
+    }
+
+    @Test
+    fun formatFullNotificationParteLineasLargasDeTextoCrudo() {
+        val epochMs = 1795791930000L
+        val bigTextLargo = "Detalle largo: " + "Yapeo S/ 50.00 de José Peña. ".repeat(300)
+        val record = NotificationLogRecord(
+            packageName = "com.bcp.innovacxion.yapeapp",
+            key = "k1",
+            id = 1,
+            tag = null,
+            postTimeMs = epochMs,
+            isOngoing = false,
+            flags = 0,
+            category = null,
+            isClearable = true,
+            visibility = 0,
+            title = "Yape!",
+            text = "Resumen",
+            bigText = bigTextLargo,
+            subText = null,
+            textLines = null,
+            infoText = null,
+            hasPublicVersion = false,
+            publicTitle = null,
+            publicText = null,
+            extras = mapOf("android.bigText" to bigTextLargo)
+        )
+
+        val lines = NotificationLogFormatter.formatFullNotification(record)
+        assertTrue(lines.size > 20)
+        lines.forEach { line ->
+            assertTrue(line.length <= NotificationLogFormatter.MAX_LOG_LINE_LENGTH)
+            assertTrue(line.toByteArray(Charsets.UTF_8).size <= NotificationLogFormatter.MAX_LOG_LINE_LENGTH)
+        }
+        val joinedWithoutPrefixes = lines.joinToString("") { line ->
+            line.replaceFirst(Regex("^\\[\\d+/\\d+] "), "")
+        }
+        assertTrue(joinedWithoutPrefixes.contains("bigText=$bigTextLargo"))
+        assertTrue(joinedWithoutPrefixes.contains("extra[android.bigText] (String) = $bigTextLargo"))
     }
 
     @Test

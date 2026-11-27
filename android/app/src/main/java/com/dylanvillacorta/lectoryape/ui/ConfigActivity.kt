@@ -61,11 +61,12 @@ class ConfigActivity : Activity() {
         val enabledListeners = Settings.Secure.getString(
             contentResolver,
             ENABLED_NOTIFICATION_LISTENERS_KEY
-        ) ?: return false
-        return enabledListeners
-            .split(':')
-            .mapNotNull { ComponentName.unflattenFromString(it) }
-            .any { it == listenerComponent }
+        )
+        return NotificationAccessChecker.isEnabledInFlatList(
+            enabledListeners = enabledListeners,
+            packageName = packageName,
+            serviceClassName = LISTENER_SERVICE_CLASS
+        )
     }
 
     companion object {
