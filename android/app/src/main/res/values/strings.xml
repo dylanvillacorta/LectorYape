@@ -7,4 +7,13 @@
     <string name="notification_access_active">Activo</string>
     <string name="notification_access_inactive">Inactivo</string>
     <string name="btn_open_notification_settings">Abrir acceso a notificaciones</string>
+    <string name="battery_optimization_label">Exención de batería: %1$s</string>
+    <string name="battery_optimization_exempt">Exenta</string>
+    <string name="battery_optimization_not_exempt">No exenta</string>
+    <string name="btn_request_battery_optimization">Solicitar exención de batería</string>
+    <string name="keepalive_channel_name">Servicio activo</string>
+    <string name="keepalive_channel_description">Mantiene activo el lector de pagos de Yape en segundo plano</string>
+    <string name="keepalive_notification_title">LectorYape activo</string>
+    <string name="keepalive_notification_text">Escuchando notificaciones de pago de Yape</string>
+    <string name="keepalive_special_use_subtype">Mantiene activo el lector de notificaciones de pagos Yape y envía latidos periódicos al servidor interno</string>
 </resources>
