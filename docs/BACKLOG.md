@@ -12,7 +12,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 - [x] **B00 — AGENTS.md.** Reglas de agentes del repositorio.
 - [x] **B01 — Documentación de planificación.** `docs/ARQUITECTURA.md`, `docs/DEPENDENCIAS.md`, este backlog y
   `CLAUDE.md`.
-- [ ] **B02 — Contrato OpenAPI.** `contracts/openapi/openapi.yaml` (OpenAPI 3.0.3) con `GET /health`,
+- [x] **B02 — Contrato OpenAPI.** `contracts/openapi/openapi.yaml` (OpenAPI 3.0.3) con `GET /health`,
   `POST /v1/pagos`, `POST /v1/latidos`, `GET /v1/pagos` y `GET /v1/estado` según ARQUITECTURA §4; esquemas de
   petición y respuesta, `securitySchemes` para los dos tokens, errores RFC 7807, `operationId` y tags en cada
   operación. Dep.: B01.
