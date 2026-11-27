@@ -54,7 +54,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 - [x] **B10 — Etapa 3: persistencia local.** Room con la tabla de ARQUITECTURA §3.5, clave de idempotencia §3.4,
   flujo guardar → confirmar → cancelar, red de seguridad en `onListenerConnected`, esquema exportado y prueba de
   migración base, y parser de remitente y monto con pruebas unitarias. Dep.: B08.
-- [ ] **B11 — Etapa 4: publicador.** Cliente `net` según el contrato, WorkManager con red y backoff, marcado
+- [x] **B11 — Etapa 4: publicador.** Cliente `net` según el contrato, WorkManager con red y backoff, marcado
   `publicado` solo con `201`/`200`, manejo de `4xx`. Pruebas unitarias del cliente y del worker. Dep.: B10 y B05.
 - [ ] **B12 — Latido desde la app.** Bucle de 5 minutos en el servicio en primer plano con `POST /v1/latidos`.
   Dep.: B09, B11 y B06.
