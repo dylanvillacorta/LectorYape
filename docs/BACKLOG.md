@@ -40,7 +40,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 ## App Android
 
-- [ ] **B07 — Etapa 1: demo de lectura.** `NotificationListenerService` que registra en Logcat todo lo que llega del
+- [x] **B07 — Etapa 1: demo de lectura.** `NotificationListenerService` que registra en Logcat todo lo que llega del
   paquete de Yape (configurable) y, en debug, de `com.android.shell`: paquete, `key`, `id`, `postTime`, título, texto,
   `EXTRA_BIG_TEXT` y todos los `extras`. Script o comando para simular pagos en el emulador. **Validación manual del
   usuario en el equipo real** (ARQUITECTURA §7): pago real con pantalla bloqueada y registro del paquete y formato.

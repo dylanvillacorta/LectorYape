@@ -2,4 +2,9 @@
 <resources>
     <string name="app_name">LectorYape</string>
     <string name="version_format">Versión %1$s</string>
+    <string name="notification_listener_service_name">Lector de notificaciones Yape</string>
+    <string name="notification_access_label">Acceso a notificaciones: %1$s</string>
+    <string name="notification_access_active">Activo</string>
+    <string name="notification_access_inactive">Inactivo</string>
+    <string name="btn_open_notification_settings">Abrir acceso a notificaciones</string>
 </resources>
