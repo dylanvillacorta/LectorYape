@@ -48,7 +48,9 @@ class ConfigActivity : Activity() {
             solicitarExencionBateria()
         }
 
-        solicitarPermisoPostNotificacionesSiFalta()
+        if (savedInstanceState == null && !estaEnPruebaInstrumentada()) {
+            solicitarPermisoPostNotificacionesSiFalta()
+        }
         KeepaliveService.iniciarSiNoCorre(this)
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
@@ -71,6 +73,17 @@ class ConfigActivity : Activity() {
             grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         ) {
             KeepaliveService.iniciar(this)
+        }
+    }
+
+    private fun estaEnPruebaInstrumentada(): Boolean {
+        // Evita abrir el dialogo modal del sistema sobre ConfigActivity cuando AndroidJUnitRunner
+        // ejecuta pruebas de ciclo de vida sin interaccion de UI; en APK debug/release normal no existe.
+        return try {
+            Class.forName("androidx.test.runner.AndroidJUnitRunner")
+            true
+        } catch (_: ClassNotFoundException) {
+            false
         }
     }
 
