@@ -1,0 +1,93 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 1,
+    "identityHash": "3e405db03d8a54f084e6b1d46f9c9206",
+    "entities": [
+      {
+        "tableName": "pagos",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`clave` TEXT NOT NULL, `notif_key` TEXT NOT NULL, `post_time` INTEGER NOT NULL, `remitente` TEXT, `monto` TEXT, `texto_crudo` TEXT NOT NULL, `estado` TEXT NOT NULL, `guardado_en` INTEGER NOT NULL, `publicado_en` INTEGER, `seq_servidor` INTEGER, PRIMARY KEY(`clave`))",
+        "fields": [
+          {
+            "fieldPath": "clave",
+            "columnName": "clave",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "notifKey",
+            "columnName": "notif_key",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "postTime",
+            "columnName": "post_time",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remitente",
+            "columnName": "remitente",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "monto",
+            "columnName": "monto",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "textoCrudo",
+            "columnName": "texto_crudo",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "estado",
+            "columnName": "estado",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "guardadoEn",
+            "columnName": "guardado_en",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "publicadoEn",
+            "columnName": "publicado_en",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "seqServidor",
+            "columnName": "seq_servidor",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "clave"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_pagos_estado_post_time",
+            "unique": false,
+            "columnNames": [
+              "estado",
+              "post_time"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pagos_estado_post_time` ON `${TABLE_NAME}` (`estado`, `post_time`)"
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3e405db03d8a54f084e6b1d46f9c9206')"
+    ]
+  }
+}
