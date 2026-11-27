@@ -18,12 +18,15 @@ import android.service.notification.NotificationListenerService
 import android.util.Log
 import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.R
+import com.dylanvillacorta.lectoryape.sync.EnviadorLatido
+import com.dylanvillacorta.lectoryape.sync.PoliticaLatido
 import com.dylanvillacorta.lectoryape.sync.ProbadorConexion
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -39,6 +42,7 @@ class KeepaliveService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pruebaConexionEnCurso = AtomicBoolean(false)
+    private var latidoJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -74,8 +78,9 @@ class KeepaliveService : Service() {
 
     override fun onDestroy() {
         corriendo.set(false)
+        latidoJob?.cancel()
+        latidoJob = null
         serviceScope.cancel()
-        // TODO(B12): cancelar aqui el Job/CoroutineScope del bucle de latido periodico.
         super.onDestroy()
     }
 
@@ -115,15 +120,24 @@ class KeepaliveService : Service() {
     }
 
     /**
-     * Punto de enganche reservado para B12 (bucle de latido cada 5 minutos hacia `POST /v1/latidos`
-     * usando el paquete `sync`).
-     *
-     * Debe ser idempotente frente a multiples invocaciones de [onStartCommand] mientras el servicio
-     * sigue activo, y su ejecucion debe cancelarse en [onDestroy]. Se mantiene vacio en B09.
+     * Inicia el bucle de latido cada 5 minutos hacia `POST /v1/latidos` usando `sync`.
+     * Idempotente frente a multiples invocaciones de [onStartCommand]; se cancela en [onDestroy].
      */
     private fun iniciarBucleLatidoSiCorresponde() {
-        // TODO(B12): iniciar (si no hay uno activo) el bucle periodico de 5 minutos en sync
-        // para enviar device_id, version_app, pendientes y permiso_notificaciones.
+        if (latidoJob?.isActive == true) {
+            return
+        }
+        val intervaloMs = intervaloLatidoMsOverride ?: PoliticaLatido.INTERVALO_LATIDO_MS
+        val retardoInicialMs = retardoInicialLatidoMsOverride ?: PoliticaLatido.RETARDO_INICIAL_MS
+        val enviador = crearEnviadorLatidoParaPruebas?.invoke(this)
+            ?: EnviadorLatido.desdeContexto(this) { tieneAccesoANotificaciones(this) }
+        latidoJob = serviceScope.launch {
+            enviador.ejecutarBucle(
+                versionApp = BuildConfig.VERSION_NAME,
+                intervaloMs = intervaloMs,
+                retardoInicialMs = retardoInicialMs
+            )
+        }
     }
 
     companion object {
@@ -140,6 +154,15 @@ class KeepaliveService : Service() {
 
         private val corriendo = AtomicBoolean(false)
         private val ultimoRebindElapsedMs = AtomicLong(-1L)
+
+        @Volatile
+        internal var intervaloLatidoMsOverride: Long? = null
+
+        @Volatile
+        internal var retardoInicialLatidoMsOverride: Long? = null
+
+        @Volatile
+        internal var crearEnviadorLatidoParaPruebas: ((Context) -> EnviadorLatido)? = null
 
         fun estaCorriendo(): Boolean = corriendo.get()
 

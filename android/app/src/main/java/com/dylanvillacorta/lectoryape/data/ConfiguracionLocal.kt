@@ -44,6 +44,29 @@ data class ResultadoPruebaConexion(
 )
 
 /**
+ * Estado del ultimo latido periodico enviado desde KeepaliveService.
+ */
+enum class EstadoUltimoLatido(val valor: String) {
+    EXITO("exito"),
+    ERROR("error");
+
+    companion object {
+        fun desdeValor(valor: String?): EstadoUltimoLatido? {
+            return entries.firstOrNull { it.valor == valor }
+        }
+    }
+}
+
+/**
+ * Resultado persistido del ultimo latido periodico (hora y exito/error).
+ */
+data class ResultadoUltimoLatido(
+    val estado: EstadoUltimoLatido,
+    val detalle: String,
+    val ocurridoEnMs: Long
+)
+
+/**
  * Configuracion local persistida en SharedPreferences privadas del framework.
  * Genera device_id una sola vez en el primer arranque y nunca lo regenera.
  * El token_app se guarda cifrado con AES-GCM del Android Keystore.
@@ -236,6 +259,45 @@ class ConfiguracionLocal(context: Context) {
             .apply()
     }
 
+    fun guardarResultadoUltimoLatido(
+        estado: EstadoUltimoLatido,
+        detalle: String,
+        ocurridoEnMs: Long
+    ) {
+        prefs.edit()
+            .putString(KEY_LATIDO_ESTADO, estado.valor)
+            .putString(KEY_LATIDO_DETALLE, detalle)
+            .putLong(KEY_LATIDO_OCURRIDO_EN, ocurridoEnMs)
+            .apply()
+    }
+
+    fun obtenerResultadoUltimoLatido(): ResultadoUltimoLatido? {
+        val estado = EstadoUltimoLatido.desdeValor(prefs.getString(KEY_LATIDO_ESTADO, null))
+            ?: return null
+        val detalle = prefs.getString(KEY_LATIDO_DETALLE, null) ?: ""
+        val ocurridoEn = prefs.getLong(KEY_LATIDO_OCURRIDO_EN, 0L)
+        return ResultadoUltimoLatido(
+            estado = estado,
+            detalle = detalle,
+            ocurridoEnMs = ocurridoEn
+        )
+    }
+
+    fun observarResultadoUltimoLatido(): Flow<ResultadoUltimoLatido?> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null ||
+                key == KEY_LATIDO_ESTADO ||
+                key == KEY_LATIDO_DETALLE ||
+                key == KEY_LATIDO_OCURRIDO_EN
+            ) {
+                trySend(obtenerResultadoUltimoLatido())
+            }
+        }
+        trySend(obtenerResultadoUltimoLatido())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     companion object {
         const val PREFS_NAME = "lectoryape_config"
         const val KEY_DEVICE_ID = "device_id"
@@ -250,6 +312,9 @@ class ConfiguracionLocal(context: Context) {
         const val KEY_ERR_CODIGO = "ultimo_error_pub_codigo"
         const val KEY_ERR_DETALLE = "ultimo_error_pub_detalle"
         const val KEY_ERR_OCURRIDO_EN = "ultimo_error_pub_ocurrido_en"
+        const val KEY_LATIDO_ESTADO = "ultimo_latido_estado"
+        const val KEY_LATIDO_DETALLE = "ultimo_latido_detalle"
+        const val KEY_LATIDO_OCURRIDO_EN = "ultimo_latido_ocurrido_en"
 
         private val deviceIdLock = Any()
         private val tokenLock = Any()
