@@ -88,6 +88,48 @@ func makePagoInput(seed string) RegistrarPagoInput {
 	}
 }
 
+func TestService_ValidacionMonto(t *testing.T) {
+	svc := NewService(nil)
+	ctx := context.Background()
+
+	cases := []struct {
+		name        string
+		monto       string
+		expectedErr error
+	}{
+		{
+			name:        "monto cero rechazado",
+			monto:       "0.00",
+			expectedErr: ErrMontoInvalido,
+		},
+		{
+			name:        "monto negativo rechazado",
+			monto:       "-5.00",
+			expectedErr: ErrMontoInvalido,
+		},
+		{
+			name:        "monto con más de 2 decimales rechazado",
+			monto:       "25.123",
+			expectedErr: ErrMontoInvalido,
+		},
+		{
+			name:        "monto que desborda NUMERIC(12,2) rechazado",
+			monto:       "10000000000.00",
+			expectedErr: ErrMontoExcedeMaximo,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in := makePagoInput("validacion-monto-" + tc.name)
+			m := tc.monto
+			in.Monto = &m
+			_, err := svc.RegistrarPago(ctx, in)
+			require.ErrorIs(t, err, tc.expectedErr)
+		})
+	}
+}
+
 func TestIntegracion_100InsercionesConcurrentesSinHuecos(t *testing.T) {
 	client, countPagos := setupCleanPagosDB(t)
 	svc := NewService(client)
@@ -119,25 +161,36 @@ func TestIntegracion_100InsercionesConcurrentesSinHuecos(t *testing.T) {
 		defer readerWg.Done()
 		<-start
 		var cursor int64
+		expectedNextSeq := int64(1)
 		for {
+			draining := false
+			select {
+			case <-writersDone:
+				draining = true
+			default:
+			}
+
 			page, err := svc.ListarPagos(ctx, cursor, 10)
 			if err != nil {
 				readerErr = err
 				return
 			}
 			for _, p := range page.Pagos {
+				if p.Seq != expectedNextSeq {
+					readerErr = fmt.Errorf("secuencia fuera de orden o con hueco: esperado %d, obtenido %d", expectedNextSeq, p.Seq)
+					return
+				}
+				expectedNextSeq++
 				observed = append(observed, p.Seq)
 			}
 			cursor = page.Siguiente
 			if len(observed) >= total {
 				return
 			}
-			select {
-			case <-writersDone:
-				if !page.HayMas && len(page.Pagos) == 0 {
-					return
-				}
-			default:
+			if draining && !page.HayMas && len(page.Pagos) == 0 {
+				return
+			}
+			if !draining && len(page.Pagos) == 0 {
 				time.Sleep(2 * time.Millisecond)
 			}
 		}
@@ -230,9 +283,45 @@ func TestIntegracion_FalloMitadTransaccionSinHuecos(t *testing.T) {
 	_, err = svcConFallo.RegistrarPago(ctx, makePagoInput("fallo-tx-abortado"))
 	require.Error(t, err)
 
+	svcConPanic := NewService(client)
+	svcConPanic.beforeCommitHook = func(context.Context) error {
+		panic("panic forzado antes de commit")
+	}
+	assert.Panics(t, func() {
+		_, _ = svcConPanic.RegistrarPago(ctx, makePagoInput("fallo-tx-panic"))
+	})
+
 	res2, err := svc.RegistrarPago(ctx, makePagoInput("fallo-tx-2"))
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), res2.Seq, "el fallo antes de commit no debe dejar huecos en seq")
+	assert.False(t, res2.Duplicado)
+	assert.Equal(t, 2, countPagos(ctx))
+}
+
+func TestIntegracion_ViolacionUniqueIdempotencyKeyEnCarrera(t *testing.T) {
+	client, countPagos := setupCleanPagosDB(t)
+	ctx := context.Background()
+
+	svc := NewService(client)
+	input := makePagoInput("carrera-unique-1")
+
+	res1, err := svc.RegistrarPago(ctx, input)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), res1.Seq)
+	assert.False(t, res1.Duplicado)
+
+	// Simula que el INSERT choca contra UNIQUE(idempotency_key): debe hacer rollback sin consumir seq y resolver como duplicado.
+	svcCarrera := NewService(client)
+	svcCarrera.skipIdempotencyCheck = true
+
+	resDup, err := svcCarrera.RegistrarPago(ctx, input)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), resDup.Seq)
+	assert.True(t, resDup.Duplicado)
+
+	res2, err := svc.RegistrarPago(ctx, makePagoInput("carrera-unique-2"))
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), res2.Seq, "la violación UNIQUE de idempotency_key no debe dejar huecos en seq")
 	assert.False(t, res2.Duplicado)
 	assert.Equal(t, 2, countPagos(ctx))
 }

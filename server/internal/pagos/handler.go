@@ -35,7 +35,7 @@ func (h *Handler) RegistrarPago(ctx context.Context, req api.RegistrarPagoReques
 		TextoCrudo: req.Body.TextoCrudo,
 	})
 	if err != nil {
-		if errors.Is(err, ErrMontoInvalido) {
+		if errors.Is(err, ErrMontoInvalido) || errors.Is(err, ErrMontoExcedeMaximo) {
 			return badRequestRegistrar(err.Error()), nil
 		}
 		return nil, err

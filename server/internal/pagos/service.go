@@ -11,6 +11,7 @@ import (
 	"github.com/dylanvillacorta/lectoryape/server/ent/pagossecuencia"
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
+	"github.com/jackc/pgx/v5/pgconn"
 	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/shopspring/decimal"
 )
@@ -20,13 +21,21 @@ const (
 	defaultLimite    int32 = 100
 )
 
-// ErrMontoInvalido indica que el monto proporcionado no es un decimal positivo válido.
-var ErrMontoInvalido = errors.New("el campo monto debe tener formato decimal con 2 decimales y ser mayor que 0")
+var (
+	// ErrMontoInvalido indica que el monto proporcionado no es un decimal positivo válido.
+	ErrMontoInvalido = errors.New("el campo monto debe tener formato decimal con 2 decimales y ser mayor que 0")
+	// ErrMontoExcedeMaximo indica que el monto supera la capacidad de NUMERIC(12,2) (9999999999.99).
+	ErrMontoExcedeMaximo = errors.New("el campo monto excede el máximo permitido (9999999999.99)")
+
+	maxMonto                   = decimal.New(999999999999, -2)
+	errClaveDuplicadaEnCarrera = errors.New("clave de idempotencia ya insertada")
+)
 
 // Service encapsula la lógica de persistencia y consulta secuencial de pagos.
 type Service struct {
-	client           *ent.Client
-	beforeCommitHook func(ctx context.Context) error
+	client               *ent.Client
+	beforeCommitHook     func(ctx context.Context) error
+	skipIdempotencyCheck bool
 }
 
 // NewService construye un servicio de pagos respaldado por ent.
@@ -52,8 +61,11 @@ func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (
 	var montoDec *decimal.Decimal
 	if input.Monto != nil {
 		d, err := decimal.NewFromString(*input.Monto)
-		if err != nil || !d.IsPositive() {
+		if err != nil || !d.IsPositive() || !d.Round(2).Equal(d) {
 			return api.ResultadoPago{}, ErrMontoInvalido
+		}
+		if d.GreaterThan(maxMonto) {
+			return api.ResultadoPago{}, ErrMontoExcedeMaximo
 		}
 		montoDec = &d
 	}
@@ -69,18 +81,20 @@ func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (
 		}
 
 		// 2. Verificar idempotencia antes de consumir número de secuencia.
-		existing, err := tx.Pago.Query().
-			Where(pago.IdempotencyKeyEQ(input.Clave)).
-			Only(ctx)
-		if err == nil {
-			resultado = api.ResultadoPago{
-				Seq:       existing.ID,
-				Duplicado: true,
+		if !s.skipIdempotencyCheck {
+			existing, err := tx.Pago.Query().
+				Where(pago.IdempotencyKeyEQ(input.Clave)).
+				Only(ctx)
+			if err == nil {
+				resultado = api.ResultadoPago{
+					Seq:       existing.ID,
+					Duplicado: true,
+				}
+				return nil
 			}
-			return nil
-		}
-		if !ent.IsNotFound(err) {
-			return fmt.Errorf("error al consultar clave de idempotencia: %w", err)
+			if !ent.IsNotFound(err) {
+				return fmt.Errorf("error al consultar clave de idempotencia: %w", err)
+			}
 		}
 
 		// 3. Incrementar el contador y obtener el nuevo seq.
@@ -109,6 +123,9 @@ func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (
 		}
 
 		if _, err := create.Save(ctx); err != nil {
+			if isUniqueViolation(err) {
+				return fmt.Errorf("%w: %w", errClaveDuplicadaEnCarrera, err)
+			}
 			return fmt.Errorf("error al insertar pago: %w", err)
 		}
 
@@ -125,10 +142,29 @@ func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errClaveDuplicadaEnCarrera) {
+			existing, lookupErr := s.client.Pago.Query().
+				Where(pago.IdempotencyKeyEQ(input.Clave)).
+				Only(ctx)
+			if lookupErr == nil {
+				return api.ResultadoPago{
+					Seq:       existing.ID,
+					Duplicado: true,
+				}, nil
+			}
+		}
 		return api.ResultadoPago{}, err
 	}
 
 	return resultado, nil
+}
+
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505"
+	}
+	return ent.IsConstraintError(err)
 }
 
 // ListarPagos devuelve hasta limite pagos con seq > desde, ordenados por seq ascendente.

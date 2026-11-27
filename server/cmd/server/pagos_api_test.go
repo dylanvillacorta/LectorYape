@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
+	"github.com/dylanvillacorta/lectoryape/server/internal/pagos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
 	"github.com/stretchr/testify/assert"
@@ -136,6 +139,22 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
 			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"-10.00","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con monto que desborda NUMERIC(12,2) responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"10000000000.00","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con monto de muchos dígitos responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"99999999999999999999.99","texto_crudo":"txt"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -296,12 +315,34 @@ func TestPagosAPI_FlujoCompleto_Integration(t *testing.T) {
 	require.NoError(t, json.Unmarshal(recGet1.Body.Bytes(), &page1))
 	require.Len(t, page1.Pagos, 1)
 	assert.Equal(t, int64(1), page1.Pagos[0].Seq)
+	assert.Equal(t, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", page1.Pagos[0].Clave)
+	assert.Equal(t, "0|com.bcp.innovacxion.yapeapp|1001|null|10234", page1.Pagos[0].NotifKey)
+	assert.Equal(t, int64(1732633500000), page1.Pagos[0].PostTime)
+	assert.Equal(t, "Yape! Juan Perez te envió un pago por S/ 25.00", page1.Pagos[0].TextoCrudo)
 	require.NotNil(t, page1.Pagos[0].Remitente)
 	assert.Equal(t, "Juan Perez", *page1.Pagos[0].Remitente)
 	require.NotNil(t, page1.Pagos[0].Monto)
 	assert.Equal(t, "25.00", *page1.Pagos[0].Monto)
+	assert.False(t, page1.Pagos[0].PagadoEn.IsZero())
+	assert.False(t, page1.Pagos[0].RecibidoEn.IsZero())
 	assert.Equal(t, int64(1), page1.Siguiente)
 	assert.True(t, page1.HayMas)
+
+	// Verificar en JSON crudo que monto tiene 2 decimales y las fechas incluyen zona RFC 3339.
+	var rawPage1 struct {
+		Pagos []struct {
+			Monto      string `json:"monto"`
+			PagadoEn   string `json:"pagado_en"`
+			RecibidoEn string `json:"recibido_en"`
+		} `json:"pagos"`
+	}
+	require.NoError(t, json.Unmarshal(recGet1.Body.Bytes(), &rawPage1))
+	require.Len(t, rawPage1.Pagos, 1)
+	assert.Equal(t, "25.00", rawPage1.Pagos[0].Monto)
+	_, err = time.Parse(time.RFC3339, rawPage1.Pagos[0].PagadoEn)
+	assert.NoError(t, err, "pagado_en debe incluir zona horaria RFC 3339: %s", rawPage1.Pagos[0].PagadoEn)
+	_, err = time.Parse(time.RFC3339, rawPage1.Pagos[0].RecibidoEn)
+	assert.NoError(t, err, "recibido_en debe incluir zona horaria RFC 3339: %s", rawPage1.Pagos[0].RecibidoEn)
 
 	// 5. GET /v1/pagos?desde=1 -> 1 pago (seq 2), siguiente=2, hay_mas=false
 	reqGet2 := httptest.NewRequest(http.MethodGet, "/v1/pagos?desde=1", nil)
@@ -331,4 +372,128 @@ func TestPagosAPI_FlujoCompleto_Integration(t *testing.T) {
 	assert.Empty(t, page3.Pagos)
 	assert.Equal(t, int64(2), page3.Siguiente)
 	assert.False(t, page3.HayMas)
+
+	// 7. Monto máximo permitido por NUMERIC(12,2) ("9999999999.99") -> 201 {seq: 3}
+	pagoMontoMax := `{
+		"clave": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+		"device_id": "550e8400-e29b-41d4-a716-446655440000",
+		"notif_key": "k3",
+		"post_time": 1732633700000,
+		"pagado_en": "2026-11-26T10:07:00-05:00",
+		"monto": "9999999999.99",
+		"texto_crudo": "Pago monto maximo"
+	}`
+	reqMax := httptest.NewRequest(http.MethodPost, "/v1/pagos", bytes.NewBufferString(pagoMontoMax))
+	reqMax.Header.Set("Authorization", "Bearer "+handlerTestTokenApp)
+	reqMax.Header.Set("Content-Type", "application/json")
+	recMax := httptest.NewRecorder()
+	router.ServeHTTP(recMax, reqMax)
+
+	require.Equal(t, http.StatusCreated, recMax.Code)
+	var resMax api.ResultadoPago
+	require.NoError(t, json.Unmarshal(recMax.Body.Bytes(), &resMax))
+	assert.Equal(t, int64(3), resMax.Seq)
+}
+
+func TestPagosAPI_PaginacionLimiteExacto_Integration(t *testing.T) {
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("DATABASE_URL no definida; omitiendo prueba de integración")
+	}
+
+	ctx := context.Background()
+	pool, err := database.NewPool(ctx, dbURL)
+	require.NoError(t, err)
+	defer pool.Close()
+
+	lockConn, err := pool.Acquire(ctx)
+	require.NoError(t, err)
+	_, err = lockConn.Exec(ctx, `SELECT pg_advisory_lock(732105)`)
+	require.NoError(t, err)
+	defer func() {
+		_, _ = lockConn.Exec(context.Background(), `SELECT pg_advisory_unlock(732105)`)
+		lockConn.Release()
+	}()
+
+	require.NoError(t, migrate.Up(ctx, pool))
+
+	db := database.OpenSQLDB(pool)
+	defer db.Close()
+	_, err = db.ExecContext(ctx, `TRUNCATE TABLE pagos`)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `UPDATE pagos_secuencia SET ultimo = 0 WHERE id = 1`)
+	require.NoError(t, err)
+
+	entClient := database.NewEntClient(pool)
+	defer entClient.Close()
+
+	svc := pagos.NewService(entClient)
+	for i := 1; i <= 100; i++ {
+		monto := "10.50"
+		_, err := svc.RegistrarPago(ctx, pagos.RegistrarPagoInput{
+			Clave:      fmt.Sprintf("%064x", i),
+			DeviceID:   "550e8400-e29b-41d4-a716-446655440000",
+			NotifKey:   fmt.Sprintf("notif-%d", i),
+			PostTime:   1732633500000 + int64(i),
+			PagadoEn:   time.Date(2026, 11, 26, 10, 5, 0, 0, time.FixedZone("PET", -5*3600)),
+			Monto:      &monto,
+			TextoCrudo: fmt.Sprintf("Pago %d", i),
+		})
+		require.NoError(t, err)
+	}
+
+	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, pool, entClient)
+	require.NoError(t, err)
+
+	// Con 100 pagos y limite=100 -> hay_mas debe ser false y siguiente=100.
+	req100 := httptest.NewRequest(http.MethodGet, "/v1/pagos?desde=0&limite=100", nil)
+	req100.Header.Set("Authorization", "Bearer "+handlerTestTokenLectura)
+	rec100 := httptest.NewRecorder()
+	router.ServeHTTP(rec100, req100)
+
+	require.Equal(t, http.StatusOK, rec100.Code)
+	var page100 api.PaginaPagos
+	require.NoError(t, json.Unmarshal(rec100.Body.Bytes(), &page100))
+	require.Len(t, page100.Pagos, 100)
+	assert.Equal(t, int64(100), page100.Siguiente)
+	assert.False(t, page100.HayMas)
+	require.NotNil(t, page100.Pagos[0].Monto)
+	assert.Equal(t, "10.50", *page100.Pagos[0].Monto)
+
+	// Insertar pago 101 -> GET con limite=100 debe devolver hay_mas=true y siguiente=100.
+	_, err = svc.RegistrarPago(ctx, pagos.RegistrarPagoInput{
+		Clave:      fmt.Sprintf("%064x", 101),
+		DeviceID:   "550e8400-e29b-41d4-a716-446655440000",
+		NotifKey:   "notif-101",
+		PostTime:   1732633500101,
+		PagadoEn:   time.Date(2026, 11, 26, 10, 5, 0, 0, time.FixedZone("PET", -5*3600)),
+		TextoCrudo: "Pago 101",
+	})
+	require.NoError(t, err)
+
+	req101 := httptest.NewRequest(http.MethodGet, "/v1/pagos?desde=0&limite=100", nil)
+	req101.Header.Set("Authorization", "Bearer "+handlerTestTokenLectura)
+	rec101 := httptest.NewRecorder()
+	router.ServeHTTP(rec101, req101)
+
+	require.Equal(t, http.StatusOK, rec101.Code)
+	var page101 api.PaginaPagos
+	require.NoError(t, json.Unmarshal(rec101.Body.Bytes(), &page101))
+	require.Len(t, page101.Pagos, 100)
+	assert.Equal(t, int64(100), page101.Siguiente)
+	assert.True(t, page101.HayMas)
+
+	// Página siguiente desde=100 -> 1 pago (seq 101), siguiente=101, hay_mas=false.
+	reqRest := httptest.NewRequest(http.MethodGet, "/v1/pagos?desde=100&limite=100", nil)
+	reqRest.Header.Set("Authorization", "Bearer "+handlerTestTokenLectura)
+	recRest := httptest.NewRecorder()
+	router.ServeHTTP(recRest, reqRest)
+
+	require.Equal(t, http.StatusOK, recRest.Code)
+	var pageRest api.PaginaPagos
+	require.NoError(t, json.Unmarshal(recRest.Body.Bytes(), &pageRest))
+	require.Len(t, pageRest.Pagos, 1)
+	assert.Equal(t, int64(101), pageRest.Pagos[0].Seq)
+	assert.Equal(t, int64(101), pageRest.Siguiente)
+	assert.False(t, pageRest.HayMas)
 }

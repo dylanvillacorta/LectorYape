@@ -2,11 +2,11 @@
 -- create "pagos" table
 CREATE TABLE "pagos" (
   "seq" bigint NOT NULL,
-  "idempotency_key" character varying NOT NULL,
-  "device_id" character varying NOT NULL,
-  "notif_key" character varying NOT NULL,
+  "idempotency_key" text NOT NULL,
+  "device_id" text NOT NULL,
+  "notif_key" text NOT NULL,
   "post_time" bigint NOT NULL,
-  "remitente" character varying NULL,
+  "remitente" text NULL,
   "monto" numeric(12,2) NULL,
   "pagado_en" timestamptz NOT NULL,
   "recibido_en" timestamptz NOT NULL DEFAULT now(),

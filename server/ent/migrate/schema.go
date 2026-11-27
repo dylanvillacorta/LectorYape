@@ -12,11 +12,11 @@ var (
 	// PagosColumns holds the columns for the "pagos" table.
 	PagosColumns = []*schema.Column{
 		{Name: "seq", Type: field.TypeInt64},
-		{Name: "idempotency_key", Type: field.TypeString, Unique: true},
-		{Name: "device_id", Type: field.TypeString},
-		{Name: "notif_key", Type: field.TypeString},
+		{Name: "idempotency_key", Type: field.TypeString, Unique: true, Size: 2147483647},
+		{Name: "device_id", Type: field.TypeString, Size: 2147483647},
+		{Name: "notif_key", Type: field.TypeString, Size: 2147483647},
 		{Name: "post_time", Type: field.TypeInt64},
-		{Name: "remitente", Type: field.TypeString, Nullable: true},
+		{Name: "remitente", Type: field.TypeString, Nullable: true, Size: 2147483647},
 		{Name: "monto", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(12,2)"}},
 		{Name: "pagado_en", Type: field.TypeTime, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "recibido_en", Type: field.TypeTime, Default: "now()", SchemaType: map[string]string{"postgres": "timestamptz"}},

@@ -31,17 +31,17 @@ func (Pago) Fields() []ent.Field {
 			StorageKey("seq").
 			Immutable().
 			Annotations(entsql.Annotation{Incremental: &incremental}),
-		field.String("idempotency_key").
+		field.Text("idempotency_key").
 			NotEmpty().
 			Unique().
 			Immutable(),
-		field.String("device_id").
+		field.Text("device_id").
 			NotEmpty(),
-		field.String("notif_key").
+		field.Text("notif_key").
 			NotEmpty(),
 		field.Int64("post_time").
 			NonNegative(),
-		field.String("remitente").
+		field.Text("remitente").
 			Optional().
 			Nillable(),
 		field.Other("monto", decimal.Decimal{}).
