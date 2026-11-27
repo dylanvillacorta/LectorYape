@@ -40,7 +40,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 ## App Android
 
-- [ ] **B07 — Etapa 1: demo de lectura.** `NotificationListenerService` que registra en Logcat todo lo que llega del
+- [x] **B07 — Etapa 1: demo de lectura.** `NotificationListenerService` que registra en Logcat todo lo que llega del
   paquete de Yape (configurable) y, en debug, de `com.android.shell`: paquete, `key`, `id`, `postTime`, título, texto,
   `EXTRA_BIG_TEXT` y todos los `extras`. Script o comando para simular pagos en el emulador. **Validación manual del
   usuario en el equipo real** (ARQUITECTURA §7): pago real con pantalla bloqueada y registro del paquete y formato.
@@ -65,7 +65,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 ## Entrega
 
-- [ ] **B15 — CI y scripts de release.** `.github/workflows/docker.yml` (verificación Go, build QEMU y Buildx
+- [x] **B15 — CI y scripts de release.** `.github/workflows/docker.yml` (verificación Go, build QEMU y Buildx
   `linux/amd64` y `linux/arm64`, sin publicar en PRs, publicación en GHCR privado solo con tag `vX.Y.Z`, tags `X.Y.Z`,
   `X.Y`, `latest` y `<sha-corto>`), `.github/workflows/android.yml` (lint, test y build sin firmar),
   `deploy/docker-compose.yml` de producción (solo el servidor, sin puertos en host, secretos por entorno),
