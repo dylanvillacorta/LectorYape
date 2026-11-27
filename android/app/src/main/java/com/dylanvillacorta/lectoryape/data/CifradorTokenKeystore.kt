@@ -67,32 +67,29 @@ internal class CifradorTokenKeystore(
         }
     }
 
-    private fun obtenerClaveExistente(): SecretKey? {
+    private fun obtenerClaveExistente(): SecretKey? = synchronized(KEY_LOCK) {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        val entry = keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry ?: return null
-        return entry.secretKey
+        if (!keyStore.containsAlias(alias)) return@synchronized null
+        keyStore.getKey(alias, null) as? SecretKey
     }
 
-    private fun obtenerOCrearClave(): SecretKey? {
-        obtenerClaveExistente()?.let { return it }
-        return synchronized(KEY_LOCK) {
-            obtenerClaveExistente()?.let { return it }
-            val keyGenerator = KeyGenerator.getInstance(
-                KeyProperties.KEY_ALGORITHM_AES,
-                ANDROID_KEYSTORE
-            )
-            val spec = KeyGenParameterSpec.Builder(
-                alias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            )
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(AES_KEY_BITS)
-                .setRandomizedEncryptionRequired(true)
-                .build()
-            keyGenerator.init(spec)
-            keyGenerator.generateKey()
-        }
+    private fun obtenerOCrearClave(): SecretKey? = synchronized(KEY_LOCK) {
+        obtenerClaveExistente()?.let { return@synchronized it }
+        val keyGenerator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            ANDROID_KEYSTORE
+        )
+        val spec = KeyGenParameterSpec.Builder(
+            alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setKeySize(AES_KEY_BITS)
+            .setRandomizedEncryptionRequired(true)
+            .build()
+        keyGenerator.init(spec)
+        keyGenerator.generateKey()
     }
 
     companion object {

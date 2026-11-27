@@ -24,12 +24,12 @@ val appVersionCode: Int = try {
     throw GradleException(ex.message ?: "VERSION invalido.", ex)
 }
 
-val keystorePath: String? = System.getenv("LECTORYAPE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-val keystorePassword: String? = System.getenv("LECTORYAPE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-val keyAlias: String? = System.getenv("LECTORYAPE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
-val keyPassword: String? = System.getenv("LECTORYAPE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val envKeystorePath: String? = System.getenv("LECTORYAPE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val envKeystorePassword: String? = System.getenv("LECTORYAPE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val envKeyAlias: String? = System.getenv("LECTORYAPE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val envKeyPassword: String? = System.getenv("LECTORYAPE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
 
-val signingVars = listOf(keystorePath, keystorePassword, keyAlias, keyPassword)
+val signingVars = listOf(envKeystorePath, envKeystorePassword, envKeyAlias, envKeyPassword)
 val hasReleaseSigning = signingVars.all { it != null }
 if (!hasReleaseSigning && signingVars.any { it != null }) {
     logger.warn(
@@ -63,10 +63,10 @@ android {
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(keystorePath!!)
-                storePassword = keystorePassword
-                this.keyAlias = keyAlias
-                this.keyPassword = keyPassword
+                storeFile = file(envKeystorePath!!)
+                storePassword = envKeystorePassword
+                keyAlias = envKeyAlias
+                keyPassword = envKeyPassword
             }
         }
     }
