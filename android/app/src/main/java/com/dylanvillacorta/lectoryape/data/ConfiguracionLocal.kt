@@ -3,6 +3,9 @@ package com.dylanvillacorta.lectoryape.data
 import android.content.Context
 import android.content.SharedPreferences
 import java.util.UUID
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
 
 /**
  * Ultimo error HTTP permanente (4xx) registrado al intentar publicar un pago.
@@ -16,14 +19,39 @@ data class UltimoErrorPublicacion(
 )
 
 /**
+ * Estado de la ultima prueba manual de conexion desde ConfigActivity.
+ */
+enum class EstadoPruebaConexion(val valor: String) {
+    EN_PROGRESO("en_progreso"),
+    EXITO("exito"),
+    ERROR("error");
+
+    companion object {
+        fun desdeValor(valor: String?): EstadoPruebaConexion? {
+            return entries.firstOrNull { it.valor == valor }
+        }
+    }
+}
+
+/**
+ * Resultado persistido de la prueba de conexion (GET /health + POST /v1/latidos).
+ */
+data class ResultadoPruebaConexion(
+    val estado: EstadoPruebaConexion,
+    val detalle: String,
+    val probadoEnMs: Long
+)
+
+/**
  * Configuracion local persistida en SharedPreferences privadas del framework.
  * Genera device_id una sola vez en el primer arranque y nunca lo regenera.
- * El cifrado de token_app con Android Keystore se implementara en B13.
+ * El token_app se guarda cifrado con AES-GCM del Android Keystore.
  */
 class ConfiguracionLocal(context: Context) {
 
     private val prefs: SharedPreferences = context.applicationContext
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val cifrador = CifradorTokenKeystore()
 
     fun obtenerDeviceId(): String {
         val existente = prefs.getString(KEY_DEVICE_ID, null)
@@ -48,11 +76,107 @@ class ConfiguracionLocal(context: Context) {
         prefs.edit().putString(KEY_SERVER_URL, url).apply()
     }
 
-    fun obtenerTokenApp(): String? = prefs.getString(KEY_TOKEN_APP, null)
+    fun obtenerTokenApp(): String? {
+        synchronized(tokenLock) {
+            val cifrado = prefs.getString(KEY_TOKEN_APP_CIFRADO, null)
+            if (cifrado != null) {
+                val descifrado = cifrador.descifrar(cifrado)
+                if (descifrado != null) {
+                    if (prefs.contains(KEY_TOKEN_APP)) {
+                        prefs.edit().remove(KEY_TOKEN_APP).commit()
+                    }
+                    return descifrado
+                }
+                // Si la clave de Keystore se perdio o el texto cifrado es invalido,
+                // se trata como token ausente y se pide reingresarlo sin crashear.
+                prefs.edit()
+                    .remove(KEY_TOKEN_APP_CIFRADO)
+                    .remove(KEY_TOKEN_APP)
+                    .putBoolean(KEY_TOKEN_REQUIERE_REINGRESO, true)
+                    .commit()
+                return null
+            }
+
+            val legadoEnClaro = prefs.getString(KEY_TOKEN_APP, null)
+            if (legadoEnClaro != null) {
+                if (legadoEnClaro.isBlank()) {
+                    prefs.edit().remove(KEY_TOKEN_APP).commit()
+                    return null
+                }
+                val migrado = cifrador.cifrar(legadoEnClaro)
+                if (migrado != null) {
+                    prefs.edit()
+                        .putString(KEY_TOKEN_APP_CIFRADO, migrado)
+                        .remove(KEY_TOKEN_APP)
+                        .putBoolean(KEY_TOKEN_REQUIERE_REINGRESO, false)
+                        .commit()
+                    return legadoEnClaro
+                }
+                prefs.edit().remove(KEY_TOKEN_APP).commit()
+            }
+            return null
+        }
+    }
 
     fun guardarTokenApp(token: String) {
-        // B13 implementara el cifrado de este token con AES-GCM de Android Keystore.
-        prefs.edit().putString(KEY_TOKEN_APP, token).apply()
+        synchronized(tokenLock) {
+            if (token.isBlank()) {
+                prefs.edit()
+                    .remove(KEY_TOKEN_APP_CIFRADO)
+                    .remove(KEY_TOKEN_APP)
+                    .putBoolean(KEY_TOKEN_REQUIERE_REINGRESO, false)
+                    .commit()
+                return
+            }
+            val cifrado = cifrador.cifrar(token)
+                ?: throw IllegalStateException("No se pudo cifrar el token con Android Keystore")
+            prefs.edit()
+                .putString(KEY_TOKEN_APP_CIFRADO, cifrado)
+                .remove(KEY_TOKEN_APP)
+                .putBoolean(KEY_TOKEN_REQUIERE_REINGRESO, false)
+                .commit()
+        }
+    }
+
+    fun tokenRequiereReingreso(): Boolean = prefs.getBoolean(KEY_TOKEN_REQUIERE_REINGRESO, false)
+
+    fun guardarResultadoPruebaConexion(
+        estado: EstadoPruebaConexion,
+        detalle: String,
+        probadoEnMs: Long
+    ) {
+        prefs.edit()
+            .putString(KEY_TEST_ESTADO, estado.valor)
+            .putString(KEY_TEST_DETALLE, detalle)
+            .putLong(KEY_TEST_PROBADO_EN, probadoEnMs)
+            .apply()
+    }
+
+    fun obtenerResultadoPruebaConexion(): ResultadoPruebaConexion? {
+        val estado = EstadoPruebaConexion.desdeValor(prefs.getString(KEY_TEST_ESTADO, null))
+            ?: return null
+        val detalle = prefs.getString(KEY_TEST_DETALLE, null) ?: ""
+        val probadoEn = prefs.getLong(KEY_TEST_PROBADO_EN, 0L)
+        return ResultadoPruebaConexion(
+            estado = estado,
+            detalle = detalle,
+            probadoEnMs = probadoEn
+        )
+    }
+
+    fun observarResultadoPruebaConexion(): Flow<ResultadoPruebaConexion?> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null ||
+                key == KEY_TEST_ESTADO ||
+                key == KEY_TEST_DETALLE ||
+                key == KEY_TEST_PROBADO_EN
+            ) {
+                trySend(obtenerResultadoPruebaConexion())
+            }
+        }
+        trySend(obtenerResultadoPruebaConexion())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     fun guardarUltimoErrorPublicacion(
@@ -82,6 +206,22 @@ class ConfiguracionLocal(context: Context) {
         )
     }
 
+    fun observarUltimoErrorPublicacion(): Flow<UltimoErrorPublicacion?> = callbackFlow {
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == null ||
+                key == KEY_ERR_CLAVE ||
+                key == KEY_ERR_CODIGO ||
+                key == KEY_ERR_DETALLE ||
+                key == KEY_ERR_OCURRIDO_EN
+            ) {
+                trySend(obtenerUltimoErrorPublicacion())
+            }
+        }
+        trySend(obtenerUltimoErrorPublicacion())
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        awaitClose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+
     fun limpiarUltimoErrorPublicacion() {
         prefs.edit()
             .remove(KEY_ERR_CLAVE)
@@ -96,11 +236,17 @@ class ConfiguracionLocal(context: Context) {
         const val KEY_DEVICE_ID = "device_id"
         const val KEY_SERVER_URL = "server_url"
         const val KEY_TOKEN_APP = "token_app"
+        const val KEY_TOKEN_APP_CIFRADO = "token_app_cifrado"
+        const val KEY_TOKEN_REQUIERE_REINGRESO = "token_requiere_reingreso"
+        const val KEY_TEST_ESTADO = "prueba_conexion_estado"
+        const val KEY_TEST_DETALLE = "prueba_conexion_detalle"
+        const val KEY_TEST_PROBADO_EN = "prueba_conexion_probado_en"
         const val KEY_ERR_CLAVE = "ultimo_error_pub_clave"
         const val KEY_ERR_CODIGO = "ultimo_error_pub_codigo"
         const val KEY_ERR_DETALLE = "ultimo_error_pub_detalle"
         const val KEY_ERR_OCURRIDO_EN = "ultimo_error_pub_ocurrido_en"
 
         private val deviceIdLock = Any()
+        private val tokenLock = Any()
     }
 }

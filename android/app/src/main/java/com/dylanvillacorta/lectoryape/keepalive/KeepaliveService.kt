@@ -16,9 +16,16 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
+import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.R
+import com.dylanvillacorta.lectoryape.sync.ProbadorConexion
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Servicio en primer plano encargado de mantener vivo el proceso de LectorYape frente a
@@ -28,6 +35,9 @@ import java.util.concurrent.atomic.AtomicLong
  * desde `BOOT_COMPLETED` sin las restricciones temporales de `dataSync`.
  */
 class KeepaliveService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val pruebaConexionEnCurso = AtomicBoolean(false)
 
     override fun onCreate() {
         super.onCreate()
@@ -52,6 +62,10 @@ class KeepaliveService : Service() {
         // B12: punto de enganche para el bucle de latido cada 5 minutos (POST /v1/latidos desde sync).
         iniciarBucleLatidoSiCorresponde()
 
+        if (intent?.action == ACTION_PROBAR_CONEXION) {
+            ejecutarPruebaConexion(permisoActivo)
+        }
+
         return START_STICKY
     }
 
@@ -59,8 +73,26 @@ class KeepaliveService : Service() {
 
     override fun onDestroy() {
         corriendo.set(false)
+        serviceScope.cancel()
         // TODO(B12): cancelar aqui el Job/CoroutineScope del bucle de latido periodico.
         super.onDestroy()
+    }
+
+    private fun ejecutarPruebaConexion(permisoNotificaciones: Boolean) {
+        if (!pruebaConexionEnCurso.compareAndSet(false, true)) {
+            return
+        }
+        serviceScope.launch {
+            try {
+                ProbadorConexion.desdeContexto(this@KeepaliveService)
+                    .probar(
+                        permisoNotificaciones = permisoNotificaciones,
+                        versionApp = BuildConfig.VERSION_NAME
+                    )
+            } finally {
+                pruebaConexionEnCurso.set(false)
+            }
+        }
     }
 
     private fun iniciarEnPrimerPlano(notification: Notification) {
@@ -90,6 +122,8 @@ class KeepaliveService : Service() {
     }
 
     companion object {
+        const val ACTION_PROBAR_CONEXION =
+            "com.dylanvillacorta.lectoryape.keepalive.ACTION_PROBAR_CONEXION"
         const val CHANNEL_ID = "lectoryape_keepalive"
         const val NOTIFICATION_ID = 1001
         private const val LOG_TAG = "LectorYapeKeepalive"

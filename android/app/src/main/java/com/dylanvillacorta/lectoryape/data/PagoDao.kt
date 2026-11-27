@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Resultado de intentar persistir un pago y confirmar su presencia en Room.
@@ -43,6 +44,9 @@ interface PagoDao {
 
     @Query("SELECT COUNT(*) FROM pagos WHERE estado = :estado")
     suspend fun contarPorEstado(estado: EstadoPago): Int
+
+    @Query("SELECT * FROM pagos ORDER BY post_time DESC, guardado_en DESC LIMIT :limite")
+    fun observarRecientes(limite: Int = 500): Flow<List<PagoEntity>>
 
     /**
      * Inserta el pago con OnConflictStrategy.IGNORE y verifica explicitamente que la fila

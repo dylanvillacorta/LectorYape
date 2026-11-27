@@ -1,21 +1,40 @@
 package com.dylanvillacorta.lectoryape
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
+import android.widget.Button
+import android.widget.EditText
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.ui.ConfigActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ConfigActivityTest {
+
+    @Before
+    fun concederPermisoNotificaciones() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+    }
 
     @Test
     fun packageNameEsCorrecto() {
@@ -53,5 +72,34 @@ class ConfigActivityTest {
                 assertEquals(expectedText, statusView.text.toString())
             }
         }
+    }
+
+    @Test
+    fun muestraDeviceIdYGuardaUrlYTokenCifrado() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences(ConfiguracionLocal.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+
+        ActivityScenario.launch(ConfigActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val deviceIdText = activity.findViewById<TextView>(R.id.tv_device_id)
+                val urlInput = activity.findViewById<EditText>(R.id.et_server_url)
+                val tokenInput = activity.findViewById<EditText>(R.id.et_token_app)
+                val saveButton = activity.findViewById<Button>(R.id.btn_save_config)
+
+                assertNotNull(deviceIdText.text)
+                assertTrue(deviceIdText.text.toString().isNotBlank())
+
+                urlInput.setText("https://pagos.ejemplo.com")
+                tokenInput.setText("token-prueba-ui")
+                saveButton.performClick()
+            }
+        }
+
+        val config = ConfiguracionLocal(context)
+        assertEquals("https://pagos.ejemplo.com", config.obtenerUrlServidor())
+        assertEquals("token-prueba-ui", config.obtenerTokenApp())
     }
 }
