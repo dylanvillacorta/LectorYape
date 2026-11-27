@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
-	"github.com/dylanvillacorta/lectoryape/server/internal/latidos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
 	"github.com/stretchr/testify/assert"
@@ -79,6 +78,13 @@ func TestLatidosAPI_ValidacionYAutenticacion(t *testing.T) {
 			target:         "/v1/estado",
 			token:          handlerTestTokenApp,
 			expectedStatus: http.StatusForbidden,
+		},
+		{
+			name:           "POST /v1/latidos con cuerpo vacío responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/latidos",
+			token:          handlerTestTokenApp,
+			expectedStatus: http.StatusBadRequest,
 		},
 		{
 			name:           "POST /v1/latidos con JSON roto responde 400",
@@ -189,11 +195,17 @@ func TestLatidosAPI_FlujoCompleto_Integration(t *testing.T) {
 
 	baseTime := time.Date(2026, 11, 27, 10, 0, 0, 0, time.FixedZone("PET", -5*3600))
 	now := baseTime
-	latidosSvc := latidos.NewService(entClient, db, 10*time.Minute).WithClock(func() time.Time {
-		return now
-	})
 
-	router, err := newRouterWithLatidos(nil, handlerTestTokenApp, handlerTestTokenLectura, pool, entClient, latidosSvc)
+	router, err := newRouter(
+		nil,
+		handlerTestTokenApp,
+		handlerTestTokenLectura,
+		pool,
+		entClient,
+		withSQLDB(db),
+		withUmbralEnLinea(10*time.Minute),
+		withClock(func() time.Time { return now }),
+	)
 	require.NoError(t, err)
 
 	// 1. Estado inicial: cero dispositivos ([] y no null), ultimo_seq 0, umbral 600s.
@@ -227,13 +239,37 @@ func TestLatidosAPI_FlujoCompleto_Integration(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, recB.Code)
 	assert.Empty(t, recB.Body.Bytes())
 
-	// 3. Avanzar reloj 12 minutos (devB queda fuera de línea respecto al umbral de 10m).
+	// 3. Justo antes del umbral (9m59s): devB sigue en línea.
+	now = baseTime.Add(10*time.Minute - time.Second)
+	reqEstadoAntes := httptest.NewRequest(http.MethodGet, "/v1/estado", nil)
+	reqEstadoAntes.Header.Set("Authorization", "Bearer "+handlerTestTokenLectura)
+	recEstadoAntes := httptest.NewRecorder()
+	router.ServeHTTP(recEstadoAntes, reqEstadoAntes)
+	require.Equal(t, http.StatusOK, recEstadoAntes.Code)
+	var estadoAntes api.Estado
+	require.NoError(t, json.Unmarshal(recEstadoAntes.Body.Bytes(), &estadoAntes))
+	require.Len(t, estadoAntes.Dispositivos, 1)
+	assert.True(t, estadoAntes.Dispositivos[0].EnLinea)
+
+	// 4. Justo en el límite exacto del umbral (10m00s): devB cuenta como fuera de línea (< umbral).
+	now = baseTime.Add(10 * time.Minute)
+	reqEstadoLimite := httptest.NewRequest(http.MethodGet, "/v1/estado", nil)
+	reqEstadoLimite.Header.Set("Authorization", "Bearer "+handlerTestTokenLectura)
+	recEstadoLimite := httptest.NewRecorder()
+	router.ServeHTTP(recEstadoLimite, reqEstadoLimite)
+	require.Equal(t, http.StatusOK, recEstadoLimite.Code)
+	var estadoLimite api.Estado
+	require.NoError(t, json.Unmarshal(recEstadoLimite.Body.Bytes(), &estadoLimite))
+	require.Len(t, estadoLimite.Dispositivos, 1)
+	assert.False(t, estadoLimite.Dispositivos[0].EnLinea)
+
+	// 5. Avanzar reloj a 12 minutos y registrar devA.
 	now = baseTime.Add(12 * time.Minute)
 	recA1 := postLatido(`{"device_id":"` + devA + `","version_app":"0.1.0","pendientes":2,"permiso_notificaciones":true}`)
 	assert.Equal(t, http.StatusNoContent, recA1.Code)
 	assert.Empty(t, recA1.Body.Bytes())
 
-	// 4. Segundo latido de devA (upsert): reemplaza la fila existente.
+	// 6. Segundo latido de devA (upsert): reemplaza la fila existente.
 	now = baseTime.Add(13 * time.Minute)
 	recA2 := postLatido(`{"device_id":"` + devA + `","version_app":"0.2.0","pendientes":0,"permiso_notificaciones":true}`)
 	assert.Equal(t, http.StatusNoContent, recA2.Code)
@@ -243,7 +279,7 @@ func TestLatidosAPI_FlujoCompleto_Integration(t *testing.T) {
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM dispositivos`).Scan(&totalDispositivos))
 	assert.Equal(t, 2, totalDispositivos)
 
-	// 5. Registrar un pago para verificar ultimo_seq en /v1/estado.
+	// 7. Registrar un pago para verificar ultimo_seq en /v1/estado.
 	reqPago := httptest.NewRequest(http.MethodPost, "/v1/pagos", bytes.NewBufferString(validPagoJSON))
 	reqPago.Header.Set("Authorization", "Bearer "+handlerTestTokenApp)
 	reqPago.Header.Set("Content-Type", "application/json")
@@ -251,7 +287,7 @@ func TestLatidosAPI_FlujoCompleto_Integration(t *testing.T) {
 	router.ServeHTTP(recPago, reqPago)
 	require.Equal(t, http.StatusCreated, recPago.Code)
 
-	// 6. Consultar /v1/estado: devA en línea, devB fuera de línea, ultimo_seq = 1.
+	// 8. Consultar /v1/estado: devA en línea, devB fuera de línea, ultimo_seq = 1.
 	reqEstado := httptest.NewRequest(http.MethodGet, "/v1/estado", nil)
 	reqEstado.Header.Set("Authorization", "Bearer "+handlerTestTokenLectura)
 	recEstado := httptest.NewRecorder()

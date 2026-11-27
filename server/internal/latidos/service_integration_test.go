@@ -92,8 +92,20 @@ func TestIntegracion_LatidosYEstado(t *testing.T) {
 		PermisoNotificaciones: false,
 	}))
 
+	// Justo antes del umbral (14m59s): devB sigue en línea.
+	now = baseTime.Add(15*time.Minute - time.Second)
+	estadoAntes, err := svc.ObtenerEstado(ctx)
+	require.NoError(t, err)
+	require.Len(t, estadoAntes.Dispositivos, 1)
+	assert.True(t, estadoAntes.Dispositivos[0].EnLinea)
+
 	// Avanzar 15m exactos: devB queda en el límite (now - ultimo == umbral -> fuera de línea).
 	now = baseTime.Add(15 * time.Minute)
+	estadoLimite, err := svc.ObtenerEstado(ctx)
+	require.NoError(t, err)
+	require.Len(t, estadoLimite.Dispositivos, 1)
+	assert.False(t, estadoLimite.Dispositivos[0].EnLinea)
+
 	require.NoError(t, svc.RegistrarLatido(ctx, RegistrarLatidoInput{
 		DeviceID:              devA,
 		VersionApp:            "0.1.0",

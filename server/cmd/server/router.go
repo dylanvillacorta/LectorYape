@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/ent"
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
@@ -44,15 +45,50 @@ func (s *strictServer) ObtenerEstado(ctx context.Context, req api.ObtenerEstadoR
 	return s.latidos.ObtenerEstado(ctx, req)
 }
 
-func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client) (http.Handler, error) {
-	var sqlDB *sql.DB
-	if pool, ok := db.(*pgxpool.Pool); ok && pool != nil {
-		sqlDB = database.OpenSQLDB(pool)
-	}
-	return newRouterWithLatidos(logger, tokenApp, tokenLectura, db, entClient, latidos.NewService(entClient, sqlDB, 0))
+type routerOptions struct {
+	sqlDB         *sql.DB
+	umbralEnLinea time.Duration
+	clock         func() time.Time
 }
 
-func newRouterWithLatidos(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client, latidosSvc *latidos.Service) (http.Handler, error) {
+type routerOption func(*routerOptions)
+
+func withSQLDB(db *sql.DB) routerOption {
+	return func(o *routerOptions) {
+		o.sqlDB = db
+	}
+}
+
+func withUmbralEnLinea(d time.Duration) routerOption {
+	return func(o *routerOptions) {
+		o.umbralEnLinea = d
+	}
+}
+
+func withClock(now func() time.Time) routerOption {
+	return func(o *routerOptions) {
+		o.clock = now
+	}
+}
+
+func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client, opts ...routerOption) (http.Handler, error) {
+	var cfg routerOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	if cfg.sqlDB == nil {
+		if pool, ok := db.(*pgxpool.Pool); ok && pool != nil {
+			cfg.sqlDB = database.OpenSQLDB(pool)
+		}
+	}
+
+	latidosSvc := latidos.NewService(entClient, cfg.sqlDB, cfg.umbralEnLinea)
+	if cfg.clock != nil {
+		latidosSvc = latidosSvc.WithClock(cfg.clock)
+	}
+
 	validator, err := middleware.OpenAPIValidator(tokenApp, tokenLectura)
 	if err != nil {
 		return nil, err
