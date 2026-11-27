@@ -444,6 +444,8 @@ class YapeNotificationListenerServiceTest {
                         override suspend fun obtenerPorEstadoOrdenado(estado: EstadoPago): List<PagoEntity> = emptyList()
                         override suspend fun marcarPublicado(clave: String, seqServidor: Long, publicadoEn: Long): Int = 0
                         override suspend fun contarPorEstado(estado: EstadoPago): Int = 0
+                        override fun observarRecientes(limite: Int): kotlinx.coroutines.flow.Flow<List<PagoEntity>> =
+                            kotlinx.coroutines.flow.emptyFlow()
                         override suspend fun borrarPublicadosAnterioresA(corteEnMs: Long): Int = 0
                     }
                 },
