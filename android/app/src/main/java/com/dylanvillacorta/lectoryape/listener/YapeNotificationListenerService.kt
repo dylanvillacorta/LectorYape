@@ -7,11 +7,18 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.dylanvillacorta.lectoryape.BuildConfig
+import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
+import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter.LOG_TAG
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Etapa 2: servicio de lectura y limpieza selectiva de notificaciones de Yape.
@@ -21,14 +28,26 @@ import java.util.concurrent.atomic.AtomicBoolean
 class YapeNotificationListenerService : NotificationListenerService() {
 
     private val coordinador = CoordinadorLimpieza()
+    private val serviceJob = SupervisorJob()
+    private val serviceScope = CoroutineScope(serviceJob + Dispatchers.IO)
+
+    private val configuracionLocal by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ConfiguracionLocal(applicationContext)
+    }
+
+    private val pagoDao by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        LectorYapeDatabase.getInstance(applicationContext).pagoDao()
+    }
 
     @Volatile
-    internal var procesador: ProcesadorNotificacion = ProcesadorNotificacion { sbn ->
-        val record = NotificationRecordExtractor.toLogRecord(sbn)
-        NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
-            .forEach { line -> Log.i(LOG_TAG, line) }
-        ResultadoProcesamiento.CONFIRMADO
-    }
+    internal var encoladorPublicacion: EncoladorPublicacion = EncoladorPublicacion { _ -> }
+
+    @Volatile
+    internal var procesador: ProcesadorNotificacion = ProcesadorPagoRoom(
+        daoProvider = { pagoDao },
+        configuracionProvider = { configuracionLocal },
+        encoladorProvider = { encoladorPublicacion }
+    )
 
     @Volatile
     internal var cancelador: (String) -> Unit = { key -> cancelNotification(key) }
@@ -65,7 +84,7 @@ class YapeNotificationListenerService : NotificationListenerService() {
             Log.i(LOG_TAG, "onListenerConnected: revisando ${activas.size} notificaciones activas")
             for (sbn in activas) {
                 if (sbn != null) {
-                    manejarNotificacion(sbn, origen = "CONNECTED")
+                    despacharNotificacion(sbn, origen = "CONNECTED")
                 }
             }
         } finally {
@@ -81,6 +100,7 @@ class YapeNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         conectado.set(false)
         instanciaActiva = null
         super.onDestroy()
@@ -88,7 +108,13 @@ class YapeNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
-        manejarNotificacion(sbn, origen = "POSTED")
+        despacharNotificacion(sbn, origen = "POSTED")
+    }
+
+    private fun despacharNotificacion(sbn: StatusBarNotification, origen: String) {
+        serviceScope.launch {
+            manejarNotificacion(sbn, origen)
+        }
     }
 
     private fun manejarNotificacion(sbn: StatusBarNotification, origen: String) {

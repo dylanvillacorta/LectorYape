@@ -51,7 +51,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 - [ ] **B09 — Mantener vivo el servicio.** Servicio en primer plano con notificación fija, `requestRebind`,
   `BOOT_COMPLETED`, solicitud de exención de batería. Dep.: B07. Par.: B08 solo si no comparten
   `AndroidManifest.xml` (lo comparten: en secuencia).
-- [ ] **B10 — Etapa 3: persistencia local.** Room con la tabla de ARQUITECTURA §3.5, clave de idempotencia §3.4,
+- [x] **B10 — Etapa 3: persistencia local.** Room con la tabla de ARQUITECTURA §3.5, clave de idempotencia §3.4,
   flujo guardar → confirmar → cancelar, red de seguridad en `onListenerConnected`, esquema exportado y prueba de
   migración base, y parser de remitente y monto con pruebas unitarias. Dep.: B08.
 - [ ] **B11 — Etapa 4: publicador.** Cliente `net` según el contrato, WorkManager con red y backoff, marcado
