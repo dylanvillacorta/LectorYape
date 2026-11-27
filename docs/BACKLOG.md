@@ -16,7 +16,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   `POST /v1/pagos`, `POST /v1/latidos`, `GET /v1/pagos` y `GET /v1/estado` según ARQUITECTURA §4; esquemas de
   petición y respuesta, `securitySchemes` para los dos tokens, errores RFC 7807, `operationId` y tags en cada
   operación. Dep.: B01.
-- [ ] **B03 — Scaffolding del servidor.** `server/go.mod` (Go 1.26.0), dependencias aprobadas, `oapi-codegen.yaml`,
+- [x] **B03 — Scaffolding del servidor.** `server/go.mod` (Go 1.26.0), dependencias aprobadas, `oapi-codegen.yaml`,
   `scripts/generate-contracts.sh`, código generado, `cmd/server`, `internal/shared` (config con validación de
   variables, database con `WithTx`, middleware de auth por token y de validación OpenAPI, migrate con goose embebido,
   response RFC 7807), `GET /health` funcionando, prueba de contrato, `server/Dockerfile` (no-root, healthcheck),

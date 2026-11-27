@@ -1,0 +1,8 @@
+.git
+.github
+android
+docs
+scripts
+deploy
+*.md
+server/bin

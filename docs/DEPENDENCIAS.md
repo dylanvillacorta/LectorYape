@@ -63,5 +63,5 @@ es un hash).
 | Imagen | Uso |
 | :--- | :--- |
 | `golang:1.26.0-alpine` | Builder del servidor |
-| Imagen runtime mínima no-root (distroless estática o `alpine` con usuario sin privilegios) | Runtime del servidor; se elige en el scaffolding y se registra aquí |
+| `gcr.io/distroless/static-debian12:nonroot` | Runtime mínimo no-root del servidor |
 | `postgres:18.6-alpine` | Postgres de desarrollo en `deploy/compose.dev.yml` (producción usa un Postgres externo) |
