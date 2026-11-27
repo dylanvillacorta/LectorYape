@@ -1,48 +1,56 @@
 import com.android.build.api.dsl.ManagedVirtualDevice
+import com.dylanvillacorta.lectoryape.VersionParser
 import java.io.File
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
-}
-
-fun parseVersionCode(versionText: String): Int {
-    val trimmed = versionText.trim()
-    val match = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)$").matchEntire(trimmed)
-        ?: throw GradleException(
-            "Formato de VERSION invalido: '$trimmed'. Se esperaba X.Y.Z (ejemplo: 0.1.0)."
-        )
-    val (major, minor, patch) = match.destructured
-    return major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
 }
 
 val versionFile: File = rootProject.file("../VERSION")
 if (!versionFile.exists()) {
     throw GradleException("No se encontro el archivo VERSION en ${versionFile.absolutePath}")
 }
-val appVersionName: String = versionFile.readText().trim()
-val appVersionCode: Int = parseVersionCode(appVersionName)
+val rawVersionText: String = versionFile.readText()
+val appVersionName: String = try {
+    VersionParser.parseVersionName(rawVersionText)
+} catch (ex: IllegalArgumentException) {
+    throw GradleException(ex.message ?: "VERSION invalido.", ex)
+}
+val appVersionCode: Int = try {
+    VersionParser.parseVersionCode(rawVersionText)
+} catch (ex: IllegalArgumentException) {
+    throw GradleException(ex.message ?: "VERSION invalido.", ex)
+}
 
 val keystorePath: String? = System.getenv("LECTORYAPE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
 val keystorePassword: String? = System.getenv("LECTORYAPE_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
 val keyAlias: String? = System.getenv("LECTORYAPE_KEY_ALIAS")?.takeIf { it.isNotBlank() }
 val keyPassword: String? = System.getenv("LECTORYAPE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
 
-val hasReleaseSigning = keystorePath != null &&
-    keystorePassword != null &&
-    keyAlias != null &&
-    keyPassword != null
+val signingVars = listOf(keystorePath, keystorePassword, keyAlias, keyPassword)
+val hasReleaseSigning = signingVars.all { it != null }
+if (!hasReleaseSigning && signingVars.any { it != null }) {
+    logger.warn(
+        "Firma de release deshabilitada: faltan variables de entorno " +
+            "(se requieren LECTORYAPE_KEYSTORE_PATH, LECTORYAPE_KEYSTORE_PASSWORD, " +
+            "LECTORYAPE_KEY_ALIAS y LECTORYAPE_KEY_PASSWORD). Se generara APK sin firmar."
+    )
+}
 
 android {
     namespace = "com.dylanvillacorta.lectoryape"
-    compileSdk = 35
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.dylanvillacorta.lectoryape"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersionName
 
@@ -83,6 +91,12 @@ android {
 
     buildFeatures {
         buildConfig = true
+    }
+
+    sourceSets {
+        getByName("test") {
+            java.directories.add(rootProject.file("buildSrc/src/main/java").absolutePath)
+        }
     }
 
     testOptions {

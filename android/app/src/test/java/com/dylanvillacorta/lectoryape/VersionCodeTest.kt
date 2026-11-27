@@ -6,30 +6,37 @@ import org.junit.Test
 
 class VersionCodeTest {
 
-    private fun parseVersionCode(versionText: String): Int {
-        val trimmed = versionText.trim()
-        val match = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)$").matchEntire(trimmed)
-            ?: throw IllegalArgumentException(
-                "Formato de VERSION invalido: '$trimmed'. Se esperaba X.Y.Z."
-            )
-        val (major, minor, patch) = match.destructured
-        return major.toInt() * 10000 + minor.toInt() * 100 + patch.toInt()
-    }
-
     @Test
     fun calculaVersionCodeCorrectamente() {
-        assertEquals(100, parseVersionCode("0.1.0"))
-        assertEquals(10203, parseVersionCode("1.2.3"))
-        assertEquals(21005, parseVersionCode("2.10.5\n"))
+        assertEquals(100, VersionParser.parseVersionCode("0.1.0"))
+        assertEquals(10203, VersionParser.parseVersionCode("1.2.3"))
+        assertEquals(21005, VersionParser.parseVersionCode("2.10.5\n"))
+        assertEquals(100, VersionParser.parseVersionCode("  0.1.0 \r\n"))
+        assertEquals("0.1.0", VersionParser.parseVersionName("  0.1.0 \r\n"))
     }
 
     @Test
     fun rechazaFormatoInvalido() {
         assertThrows(IllegalArgumentException::class.java) {
-            parseVersionCode("0.1")
+            VersionParser.parseVersionCode("0.1")
         }
         assertThrows(IllegalArgumentException::class.java) {
-            parseVersionCode("v0.1.0")
+            VersionParser.parseVersionCode("v0.1.0")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VersionParser.parseVersionCode("")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VersionParser.parseVersionCode("   \n")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VersionParser.parseVersionCode("0.100.0")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VersionParser.parseVersionCode("0.1.100")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            VersionParser.parseVersionCode("9999999999.0.0")
         }
     }
 }
