@@ -1,0 +1,199 @@
+package com.dylanvillacorta.lectoryape.keepalive
+
+import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.util.Log
+import com.dylanvillacorta.lectoryape.R
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Servicio en primer plano encargado de mantener vivo el proceso de LectorYape frente a
+ * presion de memoria, Doze y reinicios del dispositivo.
+ *
+ * Usa `foregroundServiceType="specialUse"` para compatibilidad con `targetSdk 37` y arranque
+ * desde `BOOT_COMPLETED` sin las restricciones temporales de `dataSync`.
+ */
+class KeepaliveService : Service() {
+
+    override fun onCreate() {
+        super.onCreate()
+        corriendo.set(true)
+        asegurarCanalNotificacion(this)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        corriendo.set(true)
+        val notification = construirNotificacion(this)
+        iniciarEnPrimerPlano(notification)
+
+        val permisoActivo = tieneAccesoANotificaciones(this)
+        if (KeepalivePolicy.debeSolicitarRebindAlArrancar(permisoActivo)) {
+            solicitarRebindListener(this)
+        }
+
+        // B12: iniciar aqui el bucle de latido cada 5 minutos (POST /v1/latidos desde sync).
+        iniciarBucleLatidoSiCorresponde()
+
+        return START_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        corriendo.set(false)
+        super.onDestroy()
+    }
+
+    private fun iniciarEnPrimerPlano(notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+            KeepalivePolicy.requiereTipoEnStartForeground(Build.VERSION.SDK_INT)
+        ) {
+            startForeground(
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            )
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    /**
+     * Punto de extension reservado para B12 (bucle de latido cada 5 minutos hacia el servidor).
+     * Se mantiene sin implementacion en B09.
+     */
+    private fun iniciarBucleLatidoSiCorresponde() {
+        // TODO(B12): lanzar corrutina periodica de 5 minutos para POST /v1/latidos usando sync.
+    }
+
+    companion object {
+        const val CHANNEL_ID = "lectoryape_keepalive"
+        const val NOTIFICATION_ID = 1001
+        private const val LOG_TAG = "LectorYapeKeepalive"
+        private const val LISTENER_SERVICE_CLASS =
+            "com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService"
+        private const val CONFIG_ACTIVITY_CLASS =
+            "com.dylanvillacorta.lectoryape.ui.ConfigActivity"
+        private const val ENABLED_NOTIFICATION_LISTENERS_KEY = "enabled_notification_listeners"
+
+        private val corriendo = AtomicBoolean(false)
+
+        fun estaCorriendo(): Boolean = corriendo.get()
+
+        /**
+         * Inicia el servicio en primer plano si aun no esta corriendo.
+         * Punto de entrada seguro para `ui` sin importar `listener` ni `net`.
+         */
+        fun iniciarSiNoCorre(context: Context) {
+            if (KeepalivePolicy.debeIniciarServicioDesdeUi(estaCorriendo())) {
+                iniciar(context)
+            }
+        }
+
+        /**
+         * Arranca el servicio en primer plano usando `startForegroundService`.
+         */
+        fun iniciar(context: Context) {
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, KeepaliveService::class.java)
+            try {
+                appContext.startForegroundService(intent)
+            } catch (ex: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    ex is ForegroundServiceStartNotAllowedException
+                ) {
+                    Log.w(LOG_TAG, "No se pudo iniciar KeepaliveService desde segundo plano", ex)
+                } else {
+                    Log.e(LOG_TAG, "Error al iniciar KeepaliveService: ${ex.javaClass.simpleName}", ex)
+                }
+            }
+        }
+
+        internal fun asegurarCanalNotificacion(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            val existing = manager.getNotificationChannel(CHANNEL_ID)
+            if (existing != null) return
+
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.keepalive_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = context.getString(R.string.keepalive_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        }
+
+        internal fun construirNotificacion(context: Context): Notification {
+            val launchIntent = Intent().setComponent(
+                ComponentName(context, CONFIG_ACTIVITY_CLASS)
+            ).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                0,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val builder = Notification.Builder(context, CHANNEL_ID)
+                .setContentTitle(context.getString(R.string.keepalive_notification_title))
+                .setContentText(context.getString(R.string.keepalive_notification_text))
+                .setSmallIcon(R.drawable.ic_keepalive_notification)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setContentIntent(pendingIntent)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            }
+            return builder.build()
+        }
+
+        internal fun tieneAccesoANotificaciones(context: Context): Boolean {
+            val listenerComponent = ComponentName(context, LISTENER_SERVICE_CLASS)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                val manager = context.getSystemService(NotificationManager::class.java)
+                if (manager != null) {
+                    return manager.isNotificationListenerAccessGranted(listenerComponent)
+                }
+            }
+            val enabledListeners = Settings.Secure.getString(
+                context.contentResolver,
+                ENABLED_NOTIFICATION_LISTENERS_KEY
+            )
+            return KeepalivePolicy.estaHabilitadoEnListaPlana(
+                enabledListeners = enabledListeners,
+                packageName = context.packageName,
+                serviceClassName = LISTENER_SERVICE_CLASS
+            )
+        }
+
+        internal fun solicitarRebindListener(context: Context) {
+            val listenerComponent = ComponentName(context, LISTENER_SERVICE_CLASS)
+            try {
+                NotificationListenerService.requestRebind(listenerComponent)
+                Log.i(LOG_TAG, "requestRebind solicitado para $listenerComponent")
+            } catch (ex: Exception) {
+                Log.w(LOG_TAG, "Error al solicitar requestRebind: ${ex.javaClass.simpleName}", ex)
+            }
+        }
+    }
+}

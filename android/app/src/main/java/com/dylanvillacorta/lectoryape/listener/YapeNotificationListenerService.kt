@@ -1,6 +1,7 @@
 package com.dylanvillacorta.lectoryape.listener
 
 import android.app.Notification
+import android.content.ComponentName
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.service.notification.NotificationListenerService
@@ -97,6 +98,16 @@ class YapeNotificationListenerService : NotificationListenerService() {
         instanciaActiva = null
         super.onListenerDisconnected()
         Log.i(LOG_TAG, "onListenerDisconnected")
+        solicitarRebindSeguro()
+    }
+
+    private fun solicitarRebindSeguro() {
+        try {
+            requestRebind(ComponentName(this, YapeNotificationListenerService::class.java))
+            Log.i(LOG_TAG, "onListenerDisconnected: requestRebind solicitado")
+        } catch (ex: Exception) {
+            Log.w(LOG_TAG, "onListenerDisconnected: error en requestRebind: ${ex.javaClass.simpleName}", ex)
+        }
     }
 
     override fun onDestroy() {

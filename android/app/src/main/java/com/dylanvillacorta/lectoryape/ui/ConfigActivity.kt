@@ -1,16 +1,24 @@
 package com.dylanvillacorta.lectoryape.ui
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.widget.Button
 import android.widget.TextView
 import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.R
+import com.dylanvillacorta.lectoryape.keepalive.KeepalivePolicy
+import com.dylanvillacorta.lectoryape.keepalive.KeepaliveService
 
 /**
  * Paquete ui: pantalla de configuracion y visor de eventos.
@@ -19,6 +27,7 @@ import com.dylanvillacorta.lectoryape.R
 class ConfigActivity : Activity() {
 
     private lateinit var notificationAccessStatusText: TextView
+    private lateinit var batteryOptimizationStatusText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,12 +42,52 @@ class ConfigActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
 
+        batteryOptimizationStatusText = findViewById(R.id.tv_battery_optimization_status)
+        val requestBatteryButton = findViewById<Button>(R.id.btn_request_battery_optimization)
+        requestBatteryButton.setOnClickListener {
+            solicitarExencionBateria()
+        }
+
+        solicitarPermisoPostNotificacionesSiFalta()
+        KeepaliveService.iniciarSiNoCorre(this)
         actualizarEstadoPermisoNotificaciones()
+        actualizarEstadoExencionBateria()
     }
 
     override fun onResume() {
         super.onResume()
+        KeepaliveService.iniciarSiNoCorre(this)
         actualizarEstadoPermisoNotificaciones()
+        actualizarEstadoExencionBateria()
+    }
+
+    private fun solicitarPermisoPostNotificacionesSiFalta() {
+        val concedido = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        if (KeepalivePolicy.debeSolicitarPermisoPostNotificaciones(Build.VERSION.SDK_INT, concedido)) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                requestPermissions(
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_CODE_POST_NOTIFICATIONS
+                )
+            }
+        }
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun solicitarExencionBateria() {
+        val requestIntent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:$packageName")
+        )
+        try {
+            startActivity(requestIntent)
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
     }
 
     private fun actualizarEstadoPermisoNotificaciones() {
@@ -48,6 +97,16 @@ class ConfigActivity : Activity() {
         )
         notificationAccessStatusText.text =
             getString(R.string.notification_access_label, estadoTexto)
+    }
+
+    private fun actualizarEstadoExencionBateria() {
+        val powerManager = getSystemService(PowerManager::class.java)
+        val exenta = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
+        val estadoTexto = getString(
+            if (exenta) R.string.battery_optimization_exempt else R.string.battery_optimization_not_exempt
+        )
+        batteryOptimizationStatusText.text =
+            getString(R.string.battery_optimization_label, estadoTexto)
     }
 
     private fun tieneAccesoANotificaciones(): Boolean {
@@ -74,5 +133,6 @@ class ConfigActivity : Activity() {
             "com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService"
         private const val ENABLED_NOTIFICATION_LISTENERS_KEY =
             "enabled_notification_listeners"
+        private const val REQUEST_CODE_POST_NOTIFICATIONS = 1001
     }
 }
