@@ -6,25 +6,25 @@ y parches proceden sin puerta, y se actualizan aquí en la misma rama.
 
 ## Android (`android/`)
 
-Versiones exactas en `android/gradle/libs.versions.toml`: la última estable de cada una al crear el proyecto. Este
-documento se completa con esas versiones en el ítem de scaffolding Android ([BACKLOG.md](BACKLOG.md)).
+Gradle wrapper `8.13`, Kotlin `2.1.20`, `compileSdk 35`, `targetSdk 35`, `minSdk 26`, JDK `21`. Versiones exactas en
+`android/gradle/libs.versions.toml`:
 
-| Dependencia | Tipo | Motivo |
-| :--- | :--- | :--- |
-| Android Gradle Plugin | build | Toolchain obligatorio de Android; incluye Android Lint y Gradle Managed Devices |
-| Plugin de Kotlin (Kotlin 2.x) | build | Lenguaje oficial de Android |
-| KSP | build | Generación de código de Room al compilar, sin reflexión |
-| Plugin `kotlinx-serialization` | build | Generación de serializadores JSON al compilar |
-| `androidx.recyclerview` | runtime | Lista eficiente del visor de eventos |
-| `androidx.room` (runtime, ktx, compilador) | runtime | Persistencia estándar sobre SQLite, SQL validado al compilar, migraciones probadas. WorkManager ya incluye `room-runtime`: coste marginal casi nulo |
-| `androidx.work` (`work-runtime-ktx`) | runtime | Trabajo diferido con red, reintentos con backoff, sobrevive a reinicios y a Doze |
-| `kotlinx-coroutines-android` | runtime | Concurrencia estándar de Kotlin, pequeña |
-| OkHttp | runtime | Cliente HTTP estándar de Android |
-| `kotlinx-serialization-json` | runtime | JSON oficial de Kotlin, sin reflexión (menos RAM que Gson) |
-| JUnit 4 | pruebas | Pruebas unitarias |
-| `kotlinx-coroutines-test` | pruebas | Pruebas de código con corrutinas |
-| `androidx.test` (core, runner, ext-junit) | pruebas | Pruebas instrumentadas en el emulador |
-| `room-testing` | pruebas | `MigrationTestHelper` para probar cada migración |
+| Dependencia | Versión | Tipo | Motivo |
+| :--- | :--- | :--- | :--- |
+| Android Gradle Plugin | `8.9.1` | build | Toolchain obligatorio de Android; incluye Android Lint y Gradle Managed Devices |
+| Plugin de Kotlin (Kotlin 2.x) | `2.1.20` | build | Lenguaje oficial de Android |
+| KSP | `2.1.20-2.0.0` | build | Generación de código de Room al compilar, sin reflexión |
+| Plugin `kotlinx-serialization` | `2.1.20` | build | Generación de serializadores JSON al compilar |
+| `androidx.recyclerview` | `1.4.0` | runtime | Lista eficiente del visor de eventos |
+| `androidx.room` (runtime, ktx, compilador) | `2.7.1` | runtime | Persistencia estándar sobre SQLite, SQL validado al compilar, migraciones probadas. WorkManager ya incluye `room-runtime`: coste marginal casi nulo |
+| `androidx.work` (`work-runtime-ktx`) | `2.10.1` | runtime | Trabajo diferido con red, reintentos con backoff, sobrevive a reinicios y a Doze |
+| `kotlinx-coroutines-android` | `1.10.2` | runtime | Concurrencia estándar de Kotlin, pequeña |
+| OkHttp | `4.12.0` | runtime | Cliente HTTP estándar de Android |
+| `kotlinx-serialization-json` | `1.8.1` | runtime | JSON oficial de Kotlin, sin reflexión (menos RAM que Gson) |
+| JUnit 4 | `4.13.2` | pruebas | Pruebas unitarias |
+| `kotlinx-coroutines-test` | `1.10.2` | pruebas | Pruebas de código con corrutinas |
+| `androidx.test` (`core` / `runner` / `ext-junit`) | `1.6.1` / `1.6.2` / `1.2.1` | pruebas | Pruebas instrumentadas en el emulador |
+| `room-testing` | `2.7.1` | pruebas | `MigrationTestHelper` para probar cada migración |
 
 Prohibido sin G3: Jetpack Compose, AppCompat, Material Components, generadores de cliente OpenAPI, librerías de
 inyección de dependencias, Gson/Moshi/Retrofit.

@@ -22,7 +22,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   response RFC 7807), `GET /health` funcionando, prueba de contrato, `server/Dockerfile` (no-root, healthcheck),
   `deploy/compose.dev.yml` (backend 30620, Postgres 30621), `scripts/run-compose-dev.sh` y `scripts/verify-docker.sh`.
   Dep.: B02. Par.: B04.
-- [ ] **B04 — Scaffolding Android.** Proyecto Gradle en `android/` (wrapper, `libs.versions.toml` con versiones
+- [x] **B04 — Scaffolding Android.** Proyecto Gradle en `android/` (wrapper, `libs.versions.toml` con versiones
   exactas, JDK 21), `applicationId` `com.dylanvillacorta.lectoryape` (debug `.debug`), `minSdk 26`, archivo `VERSION`
   en la raíz leído por Gradle (`versionName`, `versionCode = X*10000 + Y*100 + Z`), firma de release por variables de
   entorno, Gradle Managed Device `api33`, paquetes vacíos de ARQUITECTURA §3.2, actividad de configuración mínima y
