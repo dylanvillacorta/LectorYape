@@ -45,7 +45,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   `EXTRA_BIG_TEXT` y todos los `extras`. Script o comando para simular pagos en el emulador. **Validación manual del
   usuario en el equipo real** (ARQUITECTURA §7): pago real con pantalla bloqueada y registro del paquete y formato.
   Dep.: B04.
-- [ ] **B08 — Etapa 2: demo de limpieza.** `getActiveNotifications()` y `cancelNotification(key)` solo para las de
+- [x] **B08 — Etapa 2: demo de limpieza.** `getActiveNotifications()` y `cancelNotification(key)` solo para las de
   Yape ya procesadas; nunca `cancelAllNotifications()`; no tocar otras apps. Prueba instrumentada en el emulador.
   Dep.: B07.
 - [ ] **B09 — Mantener vivo el servicio.** Servicio en primer plano con notificación fija, `requestRebind`,
