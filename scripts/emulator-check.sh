@@ -21,6 +21,12 @@ set -euo pipefail
 #   TIMEOUT_LOCAL_SEC=60         Tiempo limite para confirmar guardado local en Room (segundos)
 #   TIMEOUT_REBOOT_SVC_SEC=60    Tiempo limite para KeepaliveService tras BOOT_COMPLETED (segundos)
 #   TIMEOUT_LATIDO_SEC=60        Tiempo limite para verificar dispositivo en linea en /v1/estado (segundos)
+#
+# Criterio de memoria (presupuesto de 50 MB de TOTAL PSS, del telefono de produccion, que usa el APK de release):
+#   - Si LECTORYAPE_KEYSTORE_PATH, LECTORYAPE_KEYSTORE_PASSWORD, LECTORYAPE_KEY_ALIAS y
+#     LECTORYAPE_KEY_PASSWORD estan las cuatro definidas, decide la mediana del APK de release firmado
+#     (falla si supera PSS_LIMIT_KB); la medicion de debug se imprime como INFORMATIVO y no hace fallar.
+#   - Si no estan definidas, decide la medicion del APK de debug.
 
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
@@ -39,6 +45,8 @@ DEBUG_STATUS_ACTION="com.dylanvillacorta.lectoryape.debug.ESTADO_PAGOS"
 SERVER_HOST_URL="http://127.0.0.1:30620"
 SERVER_EMU_URL="http://10.0.2.2:30620"
 PSS_LIMIT_KB="${PSS_LIMIT_KB:-51200}"
+MEM_DECIDE_RELEASE=0
+if [[ -n "${LECTORYAPE_KEYSTORE_PATH:-}" && -n "${LECTORYAPE_KEYSTORE_PASSWORD:-}" && -n "${LECTORYAPE_KEY_ALIAS:-}" && -n "${LECTORYAPE_KEY_PASSWORD:-}" ]]; then MEM_DECIDE_RELEASE=1; fi
 
 N_RAFAGA="${N_RAFAGA:-200}"
 K_REINICIO="${K_REINICIO:-5}"
@@ -823,12 +831,18 @@ sleep "${MEM_WAIT_SEC}"
 
 PSS_DEBUG_MEDIANA_KB="$(medir_mediana_pss_kb "${PKG_DEBUG}")"
 log "Mediana TOTAL PSS debug: ${PSS_DEBUG_MEDIANA_KB} KB (limite: ${PSS_LIMIT_KB} KB)"
-if (( PSS_DEBUG_MEDIANA_KB > PSS_LIMIT_KB )); then
-  die "TOTAL PSS debug (${PSS_DEBUG_MEDIANA_KB} KB) supera el limite de 50 MB (${PSS_LIMIT_KB} KB)."
+if [[ "${MEM_DECIDE_RELEASE}" -eq 1 ]]; then
+  log "Medicion debug INFORMATIVA (decide el APK de release): ${PSS_DEBUG_MEDIANA_KB} KB"
+  marcar_paso_ok RES_MEM_DEBUG
+  RES_MEM_DEBUG="INFORMATIVO"
+else
+  if (( PSS_DEBUG_MEDIANA_KB > PSS_LIMIT_KB )); then
+    die "TOTAL PSS debug (${PSS_DEBUG_MEDIANA_KB} KB) supera el limite de 50 MB (${PSS_LIMIT_KB} KB)."
+  fi
+  marcar_paso_ok RES_MEM_DEBUG
 fi
-marcar_paso_ok RES_MEM_DEBUG
 
-if [[ -n "${LECTORYAPE_KEYSTORE_PATH:-}" && -n "${LECTORYAPE_KEYSTORE_PASSWORD:-}" && -n "${LECTORYAPE_KEY_ALIAS:-}" && -n "${LECTORYAPE_KEY_PASSWORD:-}" ]]; then
+if [[ "${MEM_DECIDE_RELEASE}" -eq 1 ]]; then
   log "=== Paso 8b: Medicion de memoria TOTAL PSS (release firmado) ==="
   set_paso_actual RES_MEM_RELEASE
   (cd "${ROOT_DIR}/android" && ./gradlew assembleRelease)
