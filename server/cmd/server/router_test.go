@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -80,57 +79,6 @@ func TestHealthEndpoint(t *testing.T) {
 
 		assertProblem(t, rec, http.StatusServiceUnavailable)
 	})
-}
-
-func TestUnimplementedV1Endpoints(t *testing.T) {
-	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{}, nil)
-	require.NoError(t, err)
-
-	validLatido := `{"device_id":"550e8400-e29b-41d4-a716-446655440000","version_app":"0.1.0","pendientes":0,"permiso_notificaciones":true}`
-
-	tests := []struct {
-		name   string
-		method string
-		target string
-		token  string
-		body   string
-	}{
-		{
-			name:   "POST /v1/latidos devuelve 501 RFC 7807",
-			method: http.MethodPost,
-			target: "/v1/latidos",
-			token:  handlerTestTokenApp,
-			body:   validLatido,
-		},
-		{
-			name:   "GET /v1/estado devuelve 501 RFC 7807",
-			method: http.MethodGet,
-			target: "/v1/estado",
-			token:  handlerTestTokenLectura,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			var bodyReader *bytes.Buffer
-			if tc.body != "" {
-				bodyReader = bytes.NewBufferString(tc.body)
-			} else {
-				bodyReader = &bytes.Buffer{}
-			}
-
-			req := httptest.NewRequest(tc.method, tc.target, bodyReader)
-			req.Header.Set("Authorization", "Bearer "+tc.token)
-			if tc.body != "" {
-				req.Header.Set("Content-Type", "application/json")
-			}
-
-			rec := httptest.NewRecorder()
-			router.ServeHTTP(rec, req)
-
-			assertProblem(t, rec, http.StatusNotImplemented)
-		})
-	}
 }
 
 func TestRouter_NotFoundAndMethodNotAllowed(t *testing.T) {

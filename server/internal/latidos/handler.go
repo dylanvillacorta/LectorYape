@@ -2,38 +2,61 @@ package latidos
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
-	"github.com/dylanvillacorta/lectoryape/server/internal/shared/response"
 )
 
 // Handler atiende los endpoints de latidos y estado (/v1/latidos y /v1/estado).
-type Handler struct{}
+type Handler struct {
+	svc *Service
+}
 
 // NewHandler construye el handler de latidos y estado.
-func NewHandler() *Handler {
-	return &Handler{}
+func NewHandler(svc *Service) *Handler {
+	return &Handler{svc: svc}
 }
 
-// RegistrarLatido registra el último latido de un dispositivo (pendiente de implementación en B06).
-func (h *Handler) RegistrarLatido(_ context.Context, _ api.RegistrarLatidoRequestObject) (api.RegistrarLatidoResponseObject, error) {
-	return notImplementedResponse{}, nil
+// RegistrarLatido registra el último latido de un dispositivo.
+func (h *Handler) RegistrarLatido(ctx context.Context, req api.RegistrarLatidoRequestObject) (api.RegistrarLatidoResponseObject, error) {
+	if req.Body == nil {
+		return badRequestRegistrar("El cuerpo de la petición es obligatorio."), nil
+	}
+
+	err := h.svc.RegistrarLatido(ctx, RegistrarLatidoInput{
+		DeviceID:              req.Body.DeviceId.String(),
+		VersionApp:            req.Body.VersionApp,
+		Pendientes:            req.Body.Pendientes,
+		PermisoNotificaciones: req.Body.PermisoNotificaciones,
+	})
+	if err != nil {
+		if errors.Is(err, ErrPendientesNegativo) {
+			return badRequestRegistrar(err.Error()), nil
+		}
+		return nil, err
+	}
+
+	return api.RegistrarLatido204Response{}, nil
 }
 
-// ObtenerEstado devuelve el último número de secuencia y el estado de los dispositivos (pendiente de implementación en B06).
-func (h *Handler) ObtenerEstado(_ context.Context, _ api.ObtenerEstadoRequestObject) (api.ObtenerEstadoResponseObject, error) {
-	return notImplementedResponse{}, nil
+// ObtenerEstado devuelve el último número de secuencia y el estado de los dispositivos.
+func (h *Handler) ObtenerEstado(ctx context.Context, _ api.ObtenerEstadoRequestObject) (api.ObtenerEstadoResponseObject, error) {
+	estado, err := h.svc.ObtenerEstado(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return api.ObtenerEstado200JSONResponse(estado), nil
 }
 
-type notImplementedResponse struct{}
-
-func (notImplementedResponse) VisitRegistrarLatidoResponse(w http.ResponseWriter) error {
-	response.NotImplemented(w, "Endpoint aún no implementado.")
-	return nil
-}
-
-func (notImplementedResponse) VisitObtenerEstadoResponse(w http.ResponseWriter) error {
-	response.NotImplemented(w, "Endpoint aún no implementado.")
-	return nil
+func badRequestRegistrar(detail string) api.RegistrarLatido400ApplicationProblemPlusJSONResponse {
+	return api.RegistrarLatido400ApplicationProblemPlusJSONResponse{
+		SolicitudInvalidaApplicationProblemPlusJSONResponse: api.SolicitudInvalidaApplicationProblemPlusJSONResponse{
+			Type:   "about:blank",
+			Title:  "Solicitud inválida",
+			Status: http.StatusBadRequest,
+			Detail: detail,
+		},
+	}
 }

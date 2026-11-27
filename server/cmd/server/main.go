@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dylanvillacorta/lectoryape/server/internal/latidos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/config"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
@@ -62,7 +63,11 @@ func run(logger *slog.Logger) error {
 	entClient := database.NewEntClient(pool)
 	defer entClient.Close()
 
-	router, err := newRouter(logger, cfg.TokenApp, cfg.TokenLectura, pool, entClient)
+	sqlDB := database.OpenSQLDB(pool)
+	defer sqlDB.Close()
+
+	latidosSvc := latidos.NewService(entClient, sqlDB, cfg.UmbralEnLinea)
+	router, err := newRouterWithLatidos(logger, cfg.TokenApp, cfg.TokenLectura, pool, entClient, latidosSvc)
 	if err != nil {
 		return fmt.Errorf("error al construir router: %w", err)
 	}

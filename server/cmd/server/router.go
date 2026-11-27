@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
 
@@ -9,10 +10,12 @@ import (
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/latidos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/pagos"
+	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/health"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/middleware"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/response"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type strictServer struct {
@@ -42,6 +45,14 @@ func (s *strictServer) ObtenerEstado(ctx context.Context, req api.ObtenerEstadoR
 }
 
 func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client) (http.Handler, error) {
+	var sqlDB *sql.DB
+	if pool, ok := db.(*pgxpool.Pool); ok && pool != nil {
+		sqlDB = database.OpenSQLDB(pool)
+	}
+	return newRouterWithLatidos(logger, tokenApp, tokenLectura, db, entClient, latidos.NewService(entClient, sqlDB, 0))
+}
+
+func newRouterWithLatidos(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client, latidosSvc *latidos.Service) (http.Handler, error) {
 	validator, err := middleware.OpenAPIValidator(tokenApp, tokenLectura)
 	if err != nil {
 		return nil, err
@@ -60,7 +71,7 @@ func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pin
 	srv := &strictServer{
 		health:  health.NewHandler(db),
 		pagos:   pagos.NewHandler(pagos.NewService(entClient)),
-		latidos: latidos.NewHandler(),
+		latidos: latidos.NewHandler(latidosSvc),
 	}
 
 	strictHandler := api.NewStrictHandlerWithOptions(srv, nil, api.StrictHTTPServerOptions{
