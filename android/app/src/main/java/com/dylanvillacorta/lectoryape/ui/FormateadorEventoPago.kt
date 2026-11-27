@@ -22,8 +22,13 @@ object FormateadorEventoPago {
     }
 
     fun formatearMontoSoles(montoCrudo: String?): String {
-        val limpio = montoCrudo?.trim()?.replace(",", ".") ?: return "S/ --"
-        if (limpio.isEmpty()) return "S/ --"
+        val raw = montoCrudo?.trim() ?: return "S/ --"
+        if (raw.isEmpty()) return "S/ --"
+        val limpio = if (raw.contains('.')) {
+            raw.replace(",", "")
+        } else {
+            raw.replace(",", ".")
+        }
         return try {
             val valor = BigDecimal(limpio).setScale(2, RoundingMode.HALF_UP)
             "S/ ${valor.toPlainString()}"

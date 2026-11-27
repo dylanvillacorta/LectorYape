@@ -90,6 +90,40 @@ class ProbadorConexionTest {
         assertTrue(resultado.detalle.contains("401"))
     }
 
+    @Test
+    fun registraErrorSiFaltaTokenConUrlValida() = runTest {
+        val config = FakeConfiguracion(url = "https://pagos.ejemplo.com", token = "   ")
+        val probador = ProbadorConexion(
+            configuracion = config,
+            cliente = FakeCliente(),
+            contadorPendientes = { 0 },
+            reloj = { 5000L }
+        )
+
+        val resultado = probador.probar(permisoNotificaciones = true, versionApp = "0.1.0")
+        assertEquals(EstadoPruebaConexion.ERROR, resultado.estado)
+        assertEquals(5000L, resultado.probadoEnMs)
+        assertTrue(resultado.detalle.contains("URL", ignoreCase = true))
+        assertTrue(resultado.detalle.contains("token", ignoreCase = true))
+    }
+
+    @Test
+    fun registraErrorConHoraSiOcurreExcepcionInesperadaSinPropagar() = runTest {
+        val config = FakeConfiguracion(url = "https://pagos.ejemplo.com", token = "secreto")
+        val probador = ProbadorConexion(
+            configuracion = config,
+            cliente = FakeCliente(salud = ResultadoSalud.Ok, latido = ResultadoLatido.Ok),
+            contadorPendientes = { error("fallo simulado en DAO") },
+            reloj = { 6000L }
+        )
+
+        val resultado = probador.probar(permisoNotificaciones = true, versionApp = "0.1.0")
+        assertEquals(EstadoPruebaConexion.ERROR, resultado.estado)
+        assertEquals(6000L, resultado.probadoEnMs)
+        assertEquals(EstadoPruebaConexion.ERROR, config.ultimoResultado?.estado)
+        assertTrue(resultado.detalle.contains("IllegalStateException"))
+    }
+
     private class FakeConfiguracion(
         private val url: String?,
         private val token: String?

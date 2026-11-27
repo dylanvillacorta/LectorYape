@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
 
@@ -37,6 +38,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
+            android:labelFor="@+id/et_server_url"
             android:text="@string/label_server_url"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -49,12 +51,15 @@
             android:hint="@string/hint_server_url"
             android:importantForAutofill="no"
             android:inputType="textUri"
-            android:maxLines="1" />
+            android:maxLines="1"
+            android:minHeight="48dp"
+            tools:ignore="LabelFor" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
+            android:labelFor="@+id/et_token_app"
             android:text="@string/label_token_app"
             android:textSize="14sp"
             android:textStyle="bold" />
@@ -67,7 +72,10 @@
             android:hint="@string/hint_token_app"
             android:importantForAutofill="no"
             android:inputType="textPassword"
-            android:maxLines="1" />
+            android:maxLines="1"
+            android:minHeight="48dp"
+            android:saveEnabled="false"
+            tools:ignore="LabelFor" />
 
         <TextView
             android:id="@+id/tv_token_warning"
@@ -80,6 +88,7 @@
             android:visibility="gone" />
 
         <LinearLayout
+            style="?android:attr/buttonBarStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
@@ -87,12 +96,14 @@
 
             <Button
                 android:id="@+id/btn_save_config"
+                style="?android:attr/buttonBarButtonStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="@string/btn_save_config" />
 
             <Button
                 android:id="@+id/btn_test_connection"
+                style="?android:attr/buttonBarButtonStyle"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="12dp"

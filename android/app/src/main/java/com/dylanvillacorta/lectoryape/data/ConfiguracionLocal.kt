@@ -1,5 +1,6 @@
 package com.dylanvillacorta.lectoryape.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import java.util.UUID
@@ -53,6 +54,8 @@ class ConfiguracionLocal(context: Context) {
         .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val cifrador = CifradorTokenKeystore()
 
+    // commit() intencional para persistir de inmediato device_id y credenciales/migracion del token.
+    @SuppressLint("ApplySharedPref")
     fun obtenerDeviceId(): String {
         val existente = prefs.getString(KEY_DEVICE_ID, null)
         if (!existente.isNullOrBlank()) {
@@ -76,6 +79,7 @@ class ConfiguracionLocal(context: Context) {
         prefs.edit().putString(KEY_SERVER_URL, url).apply()
     }
 
+    @SuppressLint("ApplySharedPref")
     fun obtenerTokenApp(): String? {
         synchronized(tokenLock) {
             val cifrado = prefs.getString(KEY_TOKEN_APP_CIFRADO, null)
@@ -118,6 +122,7 @@ class ConfiguracionLocal(context: Context) {
         }
     }
 
+    @SuppressLint("ApplySharedPref")
     fun guardarTokenApp(token: String) {
         synchronized(tokenLock) {
             if (token.isBlank()) {

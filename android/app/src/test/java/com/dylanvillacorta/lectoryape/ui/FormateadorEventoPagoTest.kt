@@ -17,6 +17,7 @@ class FormateadorEventoPagoTest {
         assertEquals("S/ 25.00", FormateadorEventoPago.formatearMontoSoles("25"))
         assertEquals("S/ 25.50", FormateadorEventoPago.formatearMontoSoles("25.5"))
         assertEquals("S/ 1234.56", FormateadorEventoPago.formatearMontoSoles("1234.56"))
+        assertEquals("S/ 1250.50", FormateadorEventoPago.formatearMontoSoles("1,250.50"))
         assertEquals("S/ 10.25", FormateadorEventoPago.formatearMontoSoles(" 10,25 "))
         assertEquals("S/ --", FormateadorEventoPago.formatearMontoSoles(null))
         assertEquals("S/ --", FormateadorEventoPago.formatearMontoSoles("   "))

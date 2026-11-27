@@ -27,8 +27,8 @@ import com.dylanvillacorta.lectoryape.keepalive.KeepalivePolicy
 import com.dylanvillacorta.lectoryape.keepalive.KeepaliveService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -47,7 +47,7 @@ class ConfigActivity : Activity() {
     private lateinit var notificationAccessStatusText: TextView
     private lateinit var batteryOptimizationStatusText: TextView
 
-    private var observacionJob: Job? = null
+    private var observacionScope: CoroutineScope? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -106,9 +106,10 @@ class ConfigActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        observacionJob?.cancel()
+        observacionScope?.cancel()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        observacionJob = scope.launch {
+        observacionScope = scope
+        scope.launch {
             configuracionLocal.observarResultadoPruebaConexion().collectLatest { resultado ->
                 mostrarResultadoPruebaConexion(resultado)
             }
@@ -123,8 +124,8 @@ class ConfigActivity : Activity() {
     }
 
     override fun onStop() {
-        observacionJob?.cancel()
-        observacionJob = null
+        observacionScope?.cancel()
+        observacionScope = null
         super.onStop()
     }
 

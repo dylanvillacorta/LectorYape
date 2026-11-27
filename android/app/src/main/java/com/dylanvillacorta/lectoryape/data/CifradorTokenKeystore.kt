@@ -3,8 +3,10 @@ package com.dylanvillacorta.lectoryape.data
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.security.ProviderException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -31,6 +33,10 @@ internal class CifradorTokenKeystore(
             "$PREFIJO_V1$SEPARADOR$ivBase64$SEPARADOR$cifradoBase64"
         } catch (_: GeneralSecurityException) {
             null
+        } catch (_: ProviderException) {
+            null
+        } catch (_: IOException) {
+            null
         } catch (_: IllegalArgumentException) {
             null
         }
@@ -52,6 +58,10 @@ internal class CifradorTokenKeystore(
             String(plano, Charsets.UTF_8)
         } catch (_: GeneralSecurityException) {
             null
+        } catch (_: ProviderException) {
+            null
+        } catch (_: IOException) {
+            null
         } catch (_: IllegalArgumentException) {
             null
         }
@@ -65,21 +75,24 @@ internal class CifradorTokenKeystore(
 
     private fun obtenerOCrearClave(): SecretKey? {
         obtenerClaveExistente()?.let { return it }
-        val keyGenerator = KeyGenerator.getInstance(
-            KeyProperties.KEY_ALGORITHM_AES,
-            ANDROID_KEYSTORE
-        )
-        val spec = KeyGenParameterSpec.Builder(
-            alias,
-            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        )
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(AES_KEY_BITS)
-            .setRandomizedEncryptionRequired(true)
-            .build()
-        keyGenerator.init(spec)
-        return keyGenerator.generateKey()
+        return synchronized(KEY_LOCK) {
+            obtenerClaveExistente()?.let { return it }
+            val keyGenerator = KeyGenerator.getInstance(
+                KeyProperties.KEY_ALGORITHM_AES,
+                ANDROID_KEYSTORE
+            )
+            val spec = KeyGenParameterSpec.Builder(
+                alias,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(AES_KEY_BITS)
+                .setRandomizedEncryptionRequired(true)
+                .build()
+            keyGenerator.init(spec)
+            keyGenerator.generateKey()
+        }
     }
 
     companion object {
@@ -90,5 +103,6 @@ internal class CifradorTokenKeystore(
         private const val GCM_TAG_BITS = 128
         private const val PREFIJO_V1 = "v1"
         private const val SEPARADOR = ":"
+        private val KEY_LOCK = Any()
     }
 }

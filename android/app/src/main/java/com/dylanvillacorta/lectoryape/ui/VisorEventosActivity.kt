@@ -13,8 +13,8 @@ import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.data.UltimoErrorPublicacion
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -31,7 +31,7 @@ class VisorEventosActivity : Activity() {
     private lateinit var countView: TextView
     private lateinit var lastErrorView: TextView
 
-    private var observacionJob: Job? = null
+    private var observacionScope: CoroutineScope? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,15 +54,20 @@ class VisorEventosActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
-        observacionJob?.cancel()
+        observacionScope?.cancel()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        observacionScope = scope
         val pagoDao = LectorYapeDatabase.getInstance(this).pagoDao()
 
-        observacionJob = scope.launch {
+        scope.launch {
             launch {
                 pagoDao.observarRecientes(LIMITE_PAGOS_RECIENTES).collectLatest { pagos ->
                     adapter.submitList(pagos)
-                    countView.text = getString(R.string.events_count_format, pagos.size)
+                    countView.text = resources.getQuantityString(
+                        R.plurals.events_count_format,
+                        pagos.size,
+                        pagos.size
+                    )
                     emptyView.visibility = if (pagos.isEmpty()) View.VISIBLE else View.GONE
                 }
             }
@@ -75,13 +80,15 @@ class VisorEventosActivity : Activity() {
     }
 
     override fun onStop() {
-        observacionJob?.cancel()
-        observacionJob = null
+        observacionScope?.cancel()
+        observacionScope = null
         super.onStop()
     }
 
     override fun onDestroy() {
+        adapter.submitList(null)
         recyclerView.adapter = null
+        recyclerView.layoutManager = null
         super.onDestroy()
     }
 

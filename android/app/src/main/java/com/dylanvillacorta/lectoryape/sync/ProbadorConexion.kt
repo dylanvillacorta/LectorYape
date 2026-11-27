@@ -12,6 +12,7 @@ import com.dylanvillacorta.lectoryape.net.Latido
 import com.dylanvillacorta.lectoryape.net.ResultadoLatido
 import com.dylanvillacorta.lectoryape.net.ResultadoSalud
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 
 /**
  * Abstraccion de configuracion para probar la conexion desde JVM sin Context Android.
@@ -55,66 +56,75 @@ class ProbadorConexion(
             probadoEnMs = reloj.ahoraMs()
         )
 
-        val urlBase = configuracion.obtenerUrlServidor()?.trim()
-        val token = configuracion.obtenerTokenApp()?.trim()
-        if (urlBase.isNullOrEmpty() || token.isNullOrEmpty()) {
-            return registrarResultado(
-                estado = EstadoPruebaConexion.ERROR,
-                detalle = "Configura la URL del servidor y el token antes de probar."
-            )
-        }
-
-        when (val salud = cliente.verificarSalud(urlBase)) {
-            ResultadoSalud.Ok -> Unit
-            is ResultadoSalud.ErrorTransitorio -> {
-                val prefijo = salud.codigoHttp?.let { "HTTP $it: " } ?: ""
+        return try {
+            val urlBase = configuracion.obtenerUrlServidor()?.trim()
+            val token = configuracion.obtenerTokenApp()?.trim()
+            if (urlBase.isNullOrEmpty() || token.isNullOrEmpty()) {
                 return registrarResultado(
                     estado = EstadoPruebaConexion.ERROR,
-                    detalle = "GET /health falló: $prefijo${salud.motivo}"
+                    detalle = "Configura la URL del servidor y el token antes de probar."
                 )
             }
-            is ResultadoSalud.ErrorPermanente -> {
-                val prefijo = if (salud.codigoHttp > 0) "HTTP ${salud.codigoHttp}: " else ""
-                return registrarResultado(
-                    estado = EstadoPruebaConexion.ERROR,
-                    detalle = "GET /health falló: $prefijo${salud.detail}"
-                )
-            }
-        }
 
-        val pendientes = contadorPendientes.contarPendientes()
-        val latido = Latido(
-            deviceId = configuracion.obtenerDeviceId(),
-            versionApp = versionApp,
-            pendientes = pendientes,
-            permisoNotificaciones = permisoNotificaciones
-        )
-
-        return when (val resultadoLatido = cliente.enviarLatido(urlBase, token, latido)) {
-            ResultadoLatido.Ok -> {
-                registrarResultado(
-                    estado = EstadoPruebaConexion.EXITO,
-                    detalle = "Conexión exitosa (GET /health y POST /v1/latidos OK)"
-                )
-            }
-            is ResultadoLatido.ErrorTransitorio -> {
-                val prefijo = resultadoLatido.codigoHttp?.let { "HTTP $it: " } ?: ""
-                registrarResultado(
-                    estado = EstadoPruebaConexion.ERROR,
-                    detalle = "GET /health OK, pero POST /v1/latidos falló: $prefijo${resultadoLatido.motivo}"
-                )
-            }
-            is ResultadoLatido.ErrorPermanente -> {
-                val prefijo = if (resultadoLatido.codigoHttp > 0) {
-                    "HTTP ${resultadoLatido.codigoHttp}: "
-                } else {
-                    ""
+            when (val salud = cliente.verificarSalud(urlBase)) {
+                ResultadoSalud.Ok -> Unit
+                is ResultadoSalud.ErrorTransitorio -> {
+                    val prefijo = salud.codigoHttp?.let { "HTTP $it: " } ?: ""
+                    return registrarResultado(
+                        estado = EstadoPruebaConexion.ERROR,
+                        detalle = "GET /health falló: $prefijo${salud.motivo}"
+                    )
                 }
-                registrarResultado(
-                    estado = EstadoPruebaConexion.ERROR,
-                    detalle = "GET /health OK, pero POST /v1/latidos fue rechazado: $prefijo${resultadoLatido.detail}"
-                )
+                is ResultadoSalud.ErrorPermanente -> {
+                    val prefijo = if (salud.codigoHttp > 0) "HTTP ${salud.codigoHttp}: " else ""
+                    return registrarResultado(
+                        estado = EstadoPruebaConexion.ERROR,
+                        detalle = "GET /health falló: $prefijo${salud.detail}"
+                    )
+                }
             }
+
+            val pendientes = contadorPendientes.contarPendientes()
+            val latido = Latido(
+                deviceId = configuracion.obtenerDeviceId(),
+                versionApp = versionApp,
+                pendientes = pendientes,
+                permisoNotificaciones = permisoNotificaciones
+            )
+
+            when (val resultadoLatido = cliente.enviarLatido(urlBase, token, latido)) {
+                ResultadoLatido.Ok -> {
+                    registrarResultado(
+                        estado = EstadoPruebaConexion.EXITO,
+                        detalle = "Conexión exitosa (GET /health y POST /v1/latidos OK)"
+                    )
+                }
+                is ResultadoLatido.ErrorTransitorio -> {
+                    val prefijo = resultadoLatido.codigoHttp?.let { "HTTP $it: " } ?: ""
+                    registrarResultado(
+                        estado = EstadoPruebaConexion.ERROR,
+                        detalle = "GET /health OK, pero POST /v1/latidos falló: $prefijo${resultadoLatido.motivo}"
+                    )
+                }
+                is ResultadoLatido.ErrorPermanente -> {
+                    val prefijo = if (resultadoLatido.codigoHttp > 0) {
+                        "HTTP ${resultadoLatido.codigoHttp}: "
+                    } else {
+                        ""
+                    }
+                    registrarResultado(
+                        estado = EstadoPruebaConexion.ERROR,
+                        detalle = "GET /health OK, pero POST /v1/latidos fue rechazado: $prefijo${resultadoLatido.detail}"
+                    )
+                }
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (ex: Exception) {
+            registrarResultado(
+                estado = EstadoPruebaConexion.ERROR,
+                detalle = "Error inesperado al probar conexión: ${ex.javaClass.simpleName}"
+            )
         }
     }
 

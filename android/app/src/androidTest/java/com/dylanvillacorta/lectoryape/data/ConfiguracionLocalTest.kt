@@ -1,6 +1,9 @@
 package com.dylanvillacorta.lectoryape.data
 
 import android.content.Context
+import android.security.keystore.KeyInfo
+import android.security.keystore.KeyProperties
+import android.util.Base64
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.security.KeyStore
@@ -8,6 +11,8 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -112,5 +117,92 @@ class ConfiguracionLocalTest {
         assertFalse(prefs.contains(ConfiguracionLocal.KEY_TOKEN_APP))
         assertTrue(prefs.contains(ConfiguracionLocal.KEY_TOKEN_APP_CIFRADO))
         assertEquals("token-desarrollo-legado", config.obtenerTokenApp())
+    }
+
+    @Test
+    fun cifradoUsaIvAleatorioPorGuardadoYClaveAesGcm256EnKeystore() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(ConfiguracionLocal.PREFS_NAME, Context.MODE_PRIVATE)
+        val config = ConfiguracionLocal(context)
+
+        config.guardarTokenApp("mismo-token")
+        val cifrado1 = prefs.getString(ConfiguracionLocal.KEY_TOKEN_APP_CIFRADO, null)!!
+        config.guardarTokenApp("mismo-token")
+        val cifrado2 = prefs.getString(ConfiguracionLocal.KEY_TOKEN_APP_CIFRADO, null)!!
+
+        assertNotEquals(cifrado1, cifrado2)
+        assertEquals("mismo-token", config.obtenerTokenApp())
+
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        val key = keyStore.getKey(CifradorTokenKeystore.KEY_ALIAS, null) as SecretKey
+        val factory = SecretKeyFactory.getInstance(key.algorithm, "AndroidKeyStore")
+        val info = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo
+        assertEquals(256, info.keySize)
+        assertTrue(info.blockModes.contains(KeyProperties.BLOCK_MODE_GCM))
+        assertTrue(info.encryptionPaddings.contains(KeyProperties.ENCRYPTION_PADDING_NONE))
+        assertEquals(
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            info.purposes
+        )
+    }
+
+    @Test
+    fun datosCifradosCorruptosSeBorranYSeTratanComoTokenAusenteSinCrash() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(ConfiguracionLocal.PREFS_NAME, Context.MODE_PRIVATE)
+        val config = ConfiguracionLocal(context)
+
+        config.guardarTokenApp("token-valido")
+        val valido = prefs.getString(ConfiguracionLocal.KEY_TOKEN_APP_CIFRADO, null)!!
+        val partes = valido.split(":").toMutableList()
+        val bytesCifrado = Base64.decode(partes[2], Base64.NO_WRAP)
+        bytesCifrado[0] = (bytesCifrado[0].toInt() xor 0xFF).toByte()
+        partes[2] = Base64.encodeToString(bytesCifrado, Base64.NO_WRAP)
+        val alterado = partes.joinToString(":")
+
+        val invalidos = listOf("corrupto", "v1:no-base64:!!!", alterado)
+        for (cargaInvalida in invalidos) {
+            prefs.edit()
+                .putString(ConfiguracionLocal.KEY_TOKEN_APP_CIFRADO, cargaInvalida)
+                .putBoolean(ConfiguracionLocal.KEY_TOKEN_REQUIERE_REINGRESO, false)
+                .commit()
+
+            assertNull(config.obtenerTokenApp())
+            assertFalse(prefs.contains(ConfiguracionLocal.KEY_TOKEN_APP_CIFRADO))
+            assertTrue(config.tokenRequiereReingreso())
+        }
+    }
+
+    @Test
+    fun creacionDeClaveKeystoreEsSeguraAnteConcurrencia() {
+        val aliasPrueba = "${CifradorTokenKeystore.KEY_ALIAS}_concurrencia"
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (keyStore.containsAlias(aliasPrueba)) {
+            keyStore.deleteEntry(aliasPrueba)
+        }
+
+        val hilos = 8
+        val inicio = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(hilos)
+        try {
+            val futuros = (1..hilos).map { idx ->
+                pool.submit<String?> {
+                    assertTrue(inicio.await(5, TimeUnit.SECONDS))
+                    val cifrador = CifradorTokenKeystore(aliasPrueba)
+                    val payload = cifrador.cifrar("tok-$idx") ?: return@submit null
+                    cifrador.descifrar(payload)
+                }
+            }
+            inicio.countDown()
+            val resultados = futuros.mapIndexed { idx, f -> f.get(10, TimeUnit.SECONDS) to "tok-${idx + 1}" }
+            resultados.forEach { (descifrado, esperado) ->
+                assertEquals(esperado, descifrado)
+            }
+        } finally {
+            pool.shutdownNow()
+            if (keyStore.containsAlias(aliasPrueba)) {
+                keyStore.deleteEntry(aliasPrueba)
+            }
+        }
     }
 }

@@ -62,6 +62,9 @@ object ValidadorUrlConfig {
         if (host.isNullOrBlank()) {
             return ResultadoValidacionUrl.Invalida("La URL debe incluir un servidor válido.")
         }
+        if (uri.port != -1 && uri.port !in 1..65535) {
+            return ResultadoValidacionUrl.Invalida("El puerto de la URL no es válido.")
+        }
         if (uri.rawUserInfo != null || uri.rawQuery != null || uri.rawFragment != null) {
             return ResultadoValidacionUrl.Invalida(
                 "La URL base no debe incluir usuario, parámetros ni fragmentos."

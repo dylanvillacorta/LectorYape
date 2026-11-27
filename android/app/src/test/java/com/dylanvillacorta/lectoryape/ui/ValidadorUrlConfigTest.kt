@@ -40,5 +40,7 @@ class ValidadorUrlConfigTest {
         assertTrue(ValidadorUrlConfig.validar("https://pagos.ejemplo.com#sec", permitirHttpDebug = true) is ResultadoValidacionUrl.Invalida)
         assertTrue(ValidadorUrlConfig.validar("https://user@pagos.ejemplo.com", permitirHttpDebug = true) is ResultadoValidacionUrl.Invalida)
         assertTrue(ValidadorUrlConfig.validar("ftp://pagos.ejemplo.com", permitirHttpDebug = true) is ResultadoValidacionUrl.Invalida)
+        assertTrue(ValidadorUrlConfig.validar("https://pagos.ejemplo.com:70000", permitirHttpDebug = true) is ResultadoValidacionUrl.Invalida)
+        assertTrue(ValidadorUrlConfig.validar("http://127.0.0.1:30620", permitirHttpDebug = true) is ResultadoValidacionUrl.Invalida)
     }
 }

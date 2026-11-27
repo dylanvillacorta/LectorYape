@@ -21,6 +21,7 @@ import com.dylanvillacorta.lectoryape.R
 import com.dylanvillacorta.lectoryape.sync.ProbadorConexion
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -89,6 +90,10 @@ class KeepaliveService : Service() {
                         permisoNotificaciones = permisoNotificaciones,
                         versionApp = BuildConfig.VERSION_NAME
                     )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (ex: Exception) {
+                Log.w(LOG_TAG, "Error en prueba de conexion: ${ex.javaClass.simpleName}")
             } finally {
                 pruebaConexionEnCurso.set(false)
             }

@@ -1,6 +1,7 @@
 package com.dylanvillacorta.lectoryape.ui
 
 import android.content.Context
+import android.view.View
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
@@ -8,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dylanvillacorta.lectoryape.R
+import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.data.PagoEntity
@@ -26,12 +28,14 @@ class VisorEventosActivityTest {
     fun limpiarBase() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         LectorYapeDatabase.getInstance(context).clearAllTables()
+        ConfiguracionLocal(context).limpiarUltimoErrorPublicacion()
     }
 
     @After
     fun limpiarDespues() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         LectorYapeDatabase.getInstance(context).clearAllTables()
+        ConfiguracionLocal(context).limpiarUltimoErrorPublicacion()
     }
 
     @Test
@@ -113,6 +117,89 @@ class VisorEventosActivityTest {
                 assertTrue(
                     secondHolder.itemView.findViewById<TextView>(R.id.tv_item_seq).text.toString()
                         .contains("42")
+                )
+            }
+        }
+    }
+
+    @Test
+    fun muestraYOcultaUltimoErrorDePublicacion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val config = ConfiguracionLocal(context)
+        config.guardarUltimoErrorPublicacion(
+            clavePago = "clave-err",
+            codigoHttp = 400,
+            detalle = "monto invalido",
+            ocurridoEnMs = 1_795_757_445_000L
+        )
+
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val errorView = activity.findViewById<TextView>(R.id.tv_last_publish_error)
+                assertEquals(View.VISIBLE, errorView.visibility)
+                assertTrue(errorView.text.toString().contains("400"))
+                assertTrue(errorView.text.toString().contains("monto invalido"))
+            }
+
+            config.limpiarUltimoErrorPublicacion()
+            val deadline = System.currentTimeMillis() + 3_000L
+            var oculto = false
+            while (System.currentTimeMillis() < deadline) {
+                scenario.onActivity { activity ->
+                    oculto = activity.findViewById<TextView>(R.id.tv_last_publish_error).visibility == View.GONE
+                }
+                if (oculto) break
+                Thread.sleep(100)
+            }
+            assertTrue(oculto)
+        }
+    }
+
+    @Test
+    fun limitaListaA500PagosMasRecientes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+
+        runBlocking {
+            for (i in 1..505) {
+                dao.insertarSiNoExiste(
+                    PagoEntity(
+                        clave = "clave-$i",
+                        notifKey = "k-$i",
+                        postTime = 1_795_757_000_000L + i * 1_000L,
+                        remitente = "Remitente $i",
+                        monto = "10.00",
+                        textoCrudo = "Remitente $i te envio S/ 10.00",
+                        estado = EstadoPago.PENDIENTE,
+                        guardadoEn = 1_795_757_000_000L + i * 1_000L
+                    )
+                )
+            }
+        }
+
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val deadline = System.currentTimeMillis() + 5_000L
+            var itemCount = 0
+            while (System.currentTimeMillis() < deadline) {
+                scenario.onActivity { activity ->
+                    itemCount = activity.findViewById<RecyclerView>(R.id.rv_events).adapter?.itemCount ?: 0
+                }
+                if (itemCount == VisorEventosActivity.LIMITE_PAGOS_RECIENTES) break
+                Thread.sleep(100)
+            }
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val rv = activity.findViewById<RecyclerView>(R.id.rv_events)
+                assertEquals(500, rv.adapter?.itemCount)
+                val firstHolder = rv.findViewHolderForAdapterPosition(0)!!
+                assertEquals(
+                    "Remitente 505",
+                    firstHolder.itemView.findViewById<TextView>(R.id.tv_item_remitente).text.toString()
                 )
             }
         }

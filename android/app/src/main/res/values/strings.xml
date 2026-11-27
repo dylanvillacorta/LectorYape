@@ -18,7 +18,10 @@
     <string name="title_visor_eventos">Pagos capturados</string>
     <string name="btn_back">Volver</string>
     <string name="events_empty">No hay pagos registrados todavía.</string>
-    <string name="events_count_format">Mostrando %1$d pagos recientes</string>
+    <plurals name="events_count_format">
+        <item quantity="one">Mostrando %1$d pago reciente</item>
+        <item quantity="other">Mostrando %1$d pagos recientes</item>
+    </plurals>
     <string name="last_publish_error_format">Último error de publicación (HTTP %1$d, %2$s): %3$s</string>
     <string name="payment_sender_unknown">Remitente no detectado</string>
     <string name="payment_status_pending">Pendiente</string>
