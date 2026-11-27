@@ -4,13 +4,23 @@ set -euo pipefail
 # Prueba de resistencia, supervivencia y memoria en el emulador lectoryape-api33.
 # Uso: bash scripts/emulator-check.sh
 # Variables opcionales:
-#   N_RAFAGA=200          Pagos de la rafaga inicial
-#   K_REINICIO=5          Pagos pendientes antes de reiniciar
-#   M_SIN_RED=20          Pagos durante falta de red (modo avion)
-#   K_DOZE=5              Pagos durante Doze
-#   MEM_WAIT_SEC=120      Espera de estabilizacion antes de medir memoria (segundos)
-#   MEM_SAMPLES=3         Numero de muestras de dumpsys meminfo
-#   MEM_INTERVAL_SEC=30   Intervalo entre muestras de memoria (segundos)
+#   N_RAFAGA=200                 Pagos de la rafaga inicial
+#   K_REINICIO=5                 Pagos pendientes antes de reiniciar
+#   M_SIN_RED=20                 Pagos durante falta de red (modo avion)
+#   K_DOZE=5                     Pagos durante Doze
+#   MEM_WAIT_SEC=120             Espera de estabilizacion antes de medir memoria (segundos)
+#   MEM_SAMPLES=3                Numero de muestras de dumpsys meminfo
+#   MEM_INTERVAL_SEC=30          Intervalo entre muestras de memoria (segundos)
+#   PSS_LIMIT_KB=51200           Limite maximo de mediana TOTAL PSS (50 MB = 51200 KB)
+#   TIMEOUT_BOOT_SEC=180         Tiempo limite para boot del emulador (segundos)
+#   TIMEOUT_EMU_DETECT_SEC=60    Tiempo limite para detectar emulator-* en adb (segundos)
+#   TIMEOUT_SERVER_SEC=30        Tiempo limite para GET /health del servidor (segundos)
+#   TIMEOUT_INIT_APP_SEC=20      Tiempo limite para arranque inicial de servicio/listener (segundos)
+#   TIMEOUT_RAFAGA_SEC=180       Tiempo limite para publicar la rafaga inicial (segundos)
+#   TIMEOUT_SYNC_SEC=120         Tiempo limite para sincronizar tras reinicio/red/Doze (segundos)
+#   TIMEOUT_LOCAL_SEC=60         Tiempo limite para confirmar guardado local en Room (segundos)
+#   TIMEOUT_REBOOT_SVC_SEC=60    Tiempo limite para KeepaliveService tras BOOT_COMPLETED (segundos)
+#   TIMEOUT_LATIDO_SEC=60        Tiempo limite para verificar dispositivo en linea en /v1/estado (segundos)
 
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
@@ -28,7 +38,7 @@ DEBUG_STATUS_RECEIVER="${PKG_DEBUG}/com.dylanvillacorta.lectoryape.debug.DebugSt
 DEBUG_STATUS_ACTION="com.dylanvillacorta.lectoryape.debug.ESTADO_PAGOS"
 SERVER_HOST_URL="http://127.0.0.1:30620"
 SERVER_EMU_URL="http://10.0.2.2:30620"
-PSS_LIMIT_KB=51200
+PSS_LIMIT_KB="${PSS_LIMIT_KB:-51200}"
 
 N_RAFAGA="${N_RAFAGA:-200}"
 K_REINICIO="${K_REINICIO:-5}"
@@ -37,6 +47,15 @@ K_DOZE="${K_DOZE:-5}"
 MEM_WAIT_SEC="${MEM_WAIT_SEC:-120}"
 MEM_SAMPLES="${MEM_SAMPLES:-3}"
 MEM_INTERVAL_SEC="${MEM_INTERVAL_SEC:-30}"
+TIMEOUT_BOOT_SEC="${TIMEOUT_BOOT_SEC:-180}"
+TIMEOUT_EMU_DETECT_SEC="${TIMEOUT_EMU_DETECT_SEC:-60}"
+TIMEOUT_SERVER_SEC="${TIMEOUT_SERVER_SEC:-30}"
+TIMEOUT_INIT_APP_SEC="${TIMEOUT_INIT_APP_SEC:-20}"
+TIMEOUT_RAFAGA_SEC="${TIMEOUT_RAFAGA_SEC:-180}"
+TIMEOUT_SYNC_SEC="${TIMEOUT_SYNC_SEC:-120}"
+TIMEOUT_LOCAL_SEC="${TIMEOUT_LOCAL_SEC:-60}"
+TIMEOUT_REBOOT_SVC_SEC="${TIMEOUT_REBOOT_SVC_SEC:-60}"
+TIMEOUT_LATIDO_SEC="${TIMEOUT_LATIDO_SEC:-60}"
 
 LOCK_DIR="${TMPDIR:-/tmp}/lectoryape-emulator.lock"
 LOCK_HELD=0
@@ -103,7 +122,10 @@ resolver_sdk_dir() {
   if [[ -n "${ANDROID_SDK_ROOT:-}" ]]; then
     candidatos+=("$(to_posix_path "${ANDROID_SDK_ROOT}")")
   fi
-  candidatos+=("/c/Android" "${HOME}/Android/Sdk" "${HOME}/Library/Android/sdk")
+  if [[ -n "${LOCALAPPDATA:-}" ]]; then
+    candidatos+=("$(to_posix_path "${LOCALAPPDATA}")/Android/Sdk")
+  fi
+  candidatos+=("${HOME}/Android/Sdk" "${HOME}/Library/Android/sdk" "/c/Android")
   for dir in "${candidatos[@]}"; do
     if [[ -d "${dir}" ]]; then
       printf '%s\n' "${dir}"
@@ -116,10 +138,6 @@ resolver_sdk_dir() {
 resolver_bin_en_sdk() {
   local nombre="$1"
   shift
-  if command -v "${nombre}" >/dev/null 2>&1; then
-    command -v "${nombre}"
-    return 0
-  fi
   local ruta
   for ruta in "$@"; do
     if [[ -x "${ruta}" || -f "${ruta}" ]]; then
@@ -127,12 +145,21 @@ resolver_bin_en_sdk() {
       return 0
     fi
   done
+  if command -v "${nombre}" >/dev/null 2>&1; then
+    command -v "${nombre}"
+    return 0
+  fi
   return 1
 }
 
 resolver_python() {
+  local candidatos=()
+  if [[ -n "${PYTHON_BIN:-}" ]]; then
+    candidatos+=("$(to_posix_path "${PYTHON_BIN}")")
+  fi
+  candidatos+=(python3 python /c/Python314/python.exe /c/Python313/python.exe /c/Python312/python.exe /c/Python311/python.exe)
   local cand
-  for cand in python3 python /c/Python314/python.exe /c/Python313/python.exe /c/Python312/python.exe /c/Python311/python.exe; do
+  for cand in "${candidatos[@]}"; do
     if command -v "${cand}" >/dev/null 2>&1 || [[ -x "${cand}" ]]; then
       if "${cand}" -c "import sys, json; assert sys.version_info[0] == 3" >/dev/null 2>&1; then
         command -v "${cand}" 2>/dev/null || printf '%s\n' "${cand}"
@@ -219,6 +246,7 @@ imprimir_resumen() {
 cleanup() {
   local exit_code=$?
   set +e
+  trap - INT TERM EXIT
 
   if [[ "${exit_code}" -ne 0 && -n "${CURRENT_STEP_VAR}" ]]; then
     printf -v "${CURRENT_STEP_VAR}" '%s' "FALLO"
@@ -253,11 +281,23 @@ cleanup() {
   imprimir_resumen
   exit "${exit_code}"
 }
+on_signal() {
+  local sig="$1"
+  echo "" >&2
+  log "Senal ${sig} recibida; ejecutando limpieza..." >&2
+  if [[ "${sig}" == "INT" ]]; then
+    exit 130
+  fi
+  exit 143
+}
+
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
 trap cleanup EXIT
 
 # --- Resolucion de herramientas ---
-SDK_DIR="$(resolver_sdk_dir)" || die "No se encontro Android SDK (ANDROID_HOME ni C:/Android)."
-export ANDROID_HOME="${ANDROID_HOME:-$SDK_DIR}"
+SDK_DIR="$(resolver_sdk_dir)" || die "No se encontro Android SDK (define ANDROID_HOME o ANDROID_SDK_ROOT)."
+export ANDROID_HOME="${ANDROID_HOME:-$(to_native_path "${SDK_DIR}")}"
 
 ADB_BIN="$(resolver_bin_en_sdk adb "${SDK_DIR}/platform-tools/adb" "${SDK_DIR}/platform-tools/adb.exe")" \
   || die "No se encontro adb."
@@ -291,7 +331,7 @@ print(m.group(1).strip())
 
 esperar_boot_emulador() {
   local serial="$1"
-  local timeout_sec=180
+  local timeout_sec="${TIMEOUT_BOOT_SEC}"
   local inicio
   inicio="$(date +%s)"
 
@@ -336,13 +376,13 @@ arrancar_emulador() {
     die "Ya hay un emulador corriendo (${previos}). Cierralo antes de ejecutar emulator-check.sh."
   fi
 
-  local emu_log="${ROOT_DIR}/.emulator-check.log"
+  local emu_log="${LOCK_DIR}/emulator.log"
   log "Arrancando emulador ${AVD_NAME} sin ventana..."
   "${EMULATOR_BIN}" -avd "${AVD_NAME}" -no-window -no-audio -no-boot-anim -no-snapshot-load -no-snapshot-save >"${emu_log}" 2>&1 &
   EMU_PID=$!
   EMU_STARTED=1
 
-  local timeout_detect=60
+  local timeout_detect="${TIMEOUT_EMU_DETECT_SEC}"
   local inicio
   inicio="$(date +%s)"
   while true; do
@@ -586,10 +626,10 @@ set_paso_actual RES_SERVER
 TOKEN_APP="$(leer_token_compose TOKEN_APP)" || die "No se pudo leer TOKEN_APP de ${COMPOSE_FILE}"
 TOKEN_LECTURA="$(leer_token_compose TOKEN_LECTURA)" || die "No se pudo leer TOKEN_LECTURA de ${COMPOSE_FILE}"
 
-bash "${ROOT_DIR}/scripts/run-compose-dev.sh" up
 SERVER_STARTED=1
+bash "${ROOT_DIR}/scripts/run-compose-dev.sh" up
 
-for _ in $(seq 1 30); do
+for _ in $(seq 1 "${TIMEOUT_SERVER_SEC}"); do
   if curl -fsS "${SERVER_HOST_URL}/health" >/dev/null 2>&1; then
     break
   fi
@@ -621,13 +661,26 @@ adb_emu shell am start -W -n "${DEBUG_CONFIG_ACTIVITY}" \
   --es token_app "${TOKEN_APP}" \
   --ez start_keepalive true >/dev/null
 
-sleep 4
-ESTADO_INIT="$(consultar_estado_debug_app)"
+INIT_OK=0
+ESTADO_INIT=""
+init_inicio="$(date +%s)"
+while true; do
+  ESTADO_INIT="$(consultar_estado_debug_app 2>/dev/null || true)"
+  if [[ -n "${ESTADO_INIT}" ]] \
+    && [[ "$(leer_campo_json "${ESTADO_INIT}" keepalive_corriendo 2>/dev/null || echo false)" == "true" ]] \
+    && [[ "$(leer_campo_json "${ESTADO_INIT}" listener_conectado 2>/dev/null || echo false)" == "true" ]] \
+    && [[ "$(leer_campo_json "${ESTADO_INIT}" permiso_notificaciones 2>/dev/null || echo false)" == "true" ]] \
+    && verificar_keepalive_en_dumpsys "${PKG_DEBUG}"; then
+    INIT_OK=1
+    break
+  fi
+  if (( "$(date +%s)" - init_inicio >= TIMEOUT_INIT_APP_SEC )); then
+    break
+  fi
+  sleep 1
+done
+[[ "${INIT_OK}" -eq 1 ]] || die "App debug no quedo lista tras ${TIMEOUT_INIT_APP_SEC}s: ${ESTADO_INIT}"
 DEVICE_ID="$(leer_campo_json "${ESTADO_INIT}" device_id)"
-[[ "$(leer_campo_json "${ESTADO_INIT}" keepalive_corriendo)" == "true" ]] || die "KeepaliveService no esta corriendo: ${ESTADO_INIT}"
-[[ "$(leer_campo_json "${ESTADO_INIT}" listener_conectado)" == "true" ]] || die "NotificationListener no esta conectado: ${ESTADO_INIT}"
-[[ "$(leer_campo_json "${ESTADO_INIT}" permiso_notificaciones)" == "true" ]] || die "Permiso de notificaciones inactivo: ${ESTADO_INIT}"
-verificar_keepalive_en_dumpsys "${PKG_DEBUG}" || die "KeepaliveService no aparece como foreground en dumpsys."
 marcar_paso_ok RES_INSTALACION
 log "App debug lista (device_id=${DEVICE_ID})."
 
@@ -637,7 +690,7 @@ log "=== Paso 4: Rafaga de ${N_RAFAGA} pagos ==="
 set_paso_actual RES_RAFAGA
 simular_rafaga "rafaga" "${N_RAFAGA}" 10
 TOTAL_ESPERADO=$((TOTAL_ESPERADO + N_RAFAGA))
-esperar_publicacion_completa "${TOTAL_ESPERADO}" 180
+esperar_publicacion_completa "${TOTAL_ESPERADO}" "${TIMEOUT_RAFAGA_SEC}"
 log "Verificacion servidor post-rafaga: $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
 marcar_paso_ok RES_RAFAGA
 
@@ -648,20 +701,24 @@ adb_emu shell cmd connectivity airplane-mode enable
 sleep 3
 simular_rafaga "reboot" "${K_REINICIO}" 110
 TOTAL_ESPERADO=$((TOTAL_ESPERADO + K_REINICIO))
-esperar_guardado_local "${K_REINICIO}" "${TOTAL_ESPERADO}" 60
+esperar_guardado_local "${K_REINICIO}" "${TOTAL_ESPERADO}" "${TIMEOUT_LOCAL_SEC}"
 
 log "Ejecutando adb reboot..."
 adb_emu reboot
 esperar_boot_emulador "${EMU_SERIAL}"
 
 BOOT_CHECK_OK=0
-for _ in $(seq 1 30); do
+reboot_inicio="$(date +%s)"
+while true; do
   if verificar_keepalive_en_dumpsys "${PKG_DEBUG}"; then
-    ESTADO_REBOOT="$(consultar_estado_debug_app || true)"
+    ESTADO_REBOOT="$(consultar_estado_debug_app 2>/dev/null || true)"
     if [[ -n "${ESTADO_REBOOT}" ]] && [[ "$(leer_campo_json "${ESTADO_REBOOT}" keepalive_corriendo 2>/dev/null || echo false)" == "true" ]]; then
       BOOT_CHECK_OK=1
       break
     fi
+  fi
+  if (( "$(date +%s)" - reboot_inicio >= TIMEOUT_REBOOT_SVC_SEC )); then
+    break
   fi
   sleep 2
 done
@@ -669,7 +726,7 @@ done
 log "KeepaliveService y listener recuperados tras reboot."
 
 adb_emu shell cmd connectivity airplane-mode disable
-esperar_publicacion_completa "${TOTAL_ESPERADO}" 120
+esperar_publicacion_completa "${TOTAL_ESPERADO}" "${TIMEOUT_SYNC_SEC}"
 log "Verificacion servidor post-reinicio: $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
 marcar_paso_ok RES_REINICIO
 
@@ -680,10 +737,10 @@ adb_emu shell cmd connectivity airplane-mode enable
 sleep 3
 simular_rafaga "sinred" "${M_SIN_RED}" 210
 TOTAL_ESPERADO=$((TOTAL_ESPERADO + M_SIN_RED))
-esperar_guardado_local "${M_SIN_RED}" "${TOTAL_ESPERADO}" 60
+esperar_guardado_local "${M_SIN_RED}" "${TOTAL_ESPERADO}" "${TIMEOUT_LOCAL_SEC}"
 
 adb_emu shell cmd connectivity airplane-mode disable
-esperar_publicacion_completa "${TOTAL_ESPERADO}" 120
+esperar_publicacion_completa "${TOTAL_ESPERADO}" "${TIMEOUT_SYNC_SEC}"
 log "Verificacion servidor post-modo-avion: $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
 marcar_paso_ok RES_SIN_RED
 
@@ -698,27 +755,29 @@ log "Estado Doze actual: ${DOZE_STATE}"
 
 simular_rafaga "doze" "${K_DOZE}" 310
 TOTAL_ESPERADO=$((TOTAL_ESPERADO + K_DOZE))
-esperar_guardado_local "${K_DOZE}" "${TOTAL_ESPERADO}" 60 false
+esperar_guardado_local "${K_DOZE}" "${TOTAL_ESPERADO}" "${TIMEOUT_LOCAL_SEC}" false
 
 adb_emu shell dumpsys deviceidle unforce >/dev/null
 adb_emu shell dumpsys deviceidle step >/dev/null || true
 adb_emu shell dumpsys battery reset >/dev/null || true
 adb_emu shell input keyevent 224 >/dev/null 2>&1 || true
 
-esperar_publicacion_completa "${TOTAL_ESPERADO}" 120
+esperar_publicacion_completa "${TOTAL_ESPERADO}" "${TIMEOUT_SYNC_SEC}"
 log "Verificacion servidor post-Doze: $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
 marcar_paso_ok RES_DOZE
 
-# Verificar latido en GET /v1/estado
-log "Verificando dispositivo en linea en GET /v1/estado..."
+# Verificar latido en GET /v1/estado y consistencia final estricta
+log "Verificando dispositivo en linea en GET /v1/estado y consistencia final..."
 set_paso_actual RES_LATIDO
 LATIDO_OK=0
-for _ in $(seq 1 20); do
+latido_inicio="$(date +%s)"
+while true; do
   ESTADO_SRV="$(curl -fsS -H "Authorization: Bearer ${TOKEN_LECTURA}" "${SERVER_HOST_URL}/v1/estado")"
   if "${PYTHON_BIN}" -c '
 import json, sys
 st = json.loads(sys.argv[1])
 dev_id = sys.argv[2]
+esperado_total = int(sys.argv[3])
 devs = [d for d in st["dispositivos"] if d["device_id"] == dev_id]
 if not devs:
     sys.exit(1)
@@ -727,17 +786,30 @@ en_linea = d["en_linea"]
 permiso = d["permiso_notificaciones"]
 pend = d["pendientes"]
 ultimo = d["ultimo_latido_en"]
+ultimo_seq = st["ultimo_seq"]
 assert en_linea is True, f"en_linea={en_linea}"
 assert permiso is True, f"permiso={permiso}"
 assert pend == 0, f"pendientes={pend}"
-print(f"OK device_id={dev_id} en_linea=True ultimo_latido={ultimo}")
-' "${ESTADO_SRV}" "${DEVICE_ID}"; then
+assert ultimo_seq == esperado_total, f"ultimo_seq={ultimo_seq}, esperado={esperado_total}"
+print(f"OK device_id={dev_id} en_linea=True ultimo_seq={ultimo_seq} ultimo_latido={ultimo}")
+' "${ESTADO_SRV}" "${DEVICE_ID}" "${TOTAL_ESPERADO}"; then
     LATIDO_OK=1
+    break
+  fi
+  if (( "$(date +%s)" - latido_inicio >= TIMEOUT_LATIDO_SEC )); then
     break
   fi
   sleep 3
 done
-[[ "${LATIDO_OK}" -eq 1 ]] || die "El dispositivo ${DEVICE_ID} no figura en linea en GET /v1/estado."
+[[ "${LATIDO_OK}" -eq 1 ]] || die "El dispositivo ${DEVICE_ID} no figura en linea o sin consistencia final en GET /v1/estado."
+
+ESTADO_FINAL_ROOM="$(consultar_estado_debug_app)"
+PEND_FINAL="$(leer_campo_json "${ESTADO_FINAL_ROOM}" pendientes)"
+PUB_FINAL="$(leer_campo_json "${ESTADO_FINAL_ROOM}" publicados)"
+TOT_FINAL="$(leer_campo_json "${ESTADO_FINAL_ROOM}" total)"
+[[ "${PEND_FINAL}" -eq 0 && "${PUB_FINAL}" -eq "${TOTAL_ESPERADO}" && "${TOT_FINAL}" -eq "${TOTAL_ESPERADO}" ]] \
+  || die "Estado final de Room inconsistente: ${ESTADO_FINAL_ROOM} (esperado=${TOTAL_ESPERADO})"
+log "Consistencia final estricta: Room(pendientes=0, publicados=${PUB_FINAL}, total=${TOT_FINAL}), $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
 marcar_paso_ok RES_LATIDO
 
 # 8. Memoria (debug y opcionalmente release firmado)

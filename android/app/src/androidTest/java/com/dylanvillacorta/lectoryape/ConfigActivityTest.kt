@@ -53,6 +53,25 @@ class ConfigActivityTest {
     }
 
     @Test
+    fun ayudantesDebugExigenPermisoDumpEnBuildDebug() {
+        if (!BuildConfig.DEBUG) return
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+
+        val activityInfo = pm.getActivityInfo(
+            ComponentName(context, "com.dylanvillacorta.lectoryape.debug.DebugConfigActivity"),
+            0
+        )
+        assertEquals(Manifest.permission.DUMP, activityInfo.permission)
+
+        val receiverInfo = pm.getReceiverInfo(
+            ComponentName(context, "com.dylanvillacorta.lectoryape.debug.DebugStatusReceiver"),
+            0
+        )
+        assertEquals(Manifest.permission.DUMP, receiverInfo.permission)
+    }
+
+    @Test
     fun muestraEstadoDePermisoYRefrescaEnOnResume() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val manager = context.getSystemService(NotificationManager::class.java)!!
