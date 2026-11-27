@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Bundle
 import android.widget.Button
@@ -42,6 +43,32 @@ class ConfigActivityTest {
     fun packageNameEsCorrecto() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertTrue(context.packageName.startsWith("com.dylanvillacorta.lectoryape"))
+    }
+
+    @Test
+    fun aplicacionDeshabilitaAceleracionHardwareParaPresupuestoMemoria() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val flags = context.applicationInfo.flags
+        assertEquals(0, flags and ApplicationInfo.FLAG_HARDWARE_ACCELERATED)
+    }
+
+    @Test
+    fun ayudantesDebugExigenPermisoDumpEnBuildDebug() {
+        if (!BuildConfig.DEBUG) return
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pm = context.packageManager
+
+        val activityInfo = pm.getActivityInfo(
+            ComponentName(context, "com.dylanvillacorta.lectoryape.debug.DebugConfigActivity"),
+            0
+        )
+        assertEquals(Manifest.permission.DUMP, activityInfo.permission)
+
+        val receiverInfo = pm.getReceiverInfo(
+            ComponentName(context, "com.dylanvillacorta.lectoryape.debug.DebugStatusReceiver"),
+            0
+        )
+        assertEquals(Manifest.permission.DUMP, receiverInfo.permission)
     }
 
     @Test
