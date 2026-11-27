@@ -34,4 +34,18 @@
         android:layout_marginTop="12dp"
         android:text="@string/btn_open_notification_settings" />
 
+    <TextView
+        android:id="@+id/tv_battery_optimization_status"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:textSize="16sp" />
+
+    <Button
+        android:id="@+id/btn_request_battery_optimization"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:text="@string/btn_request_battery_optimization" />
+
 </LinearLayout>

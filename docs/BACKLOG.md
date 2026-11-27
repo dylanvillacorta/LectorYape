@@ -48,7 +48,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 - [x] **B08 — Etapa 2: demo de limpieza.** `getActiveNotifications()` y `cancelNotification(key)` solo para las de
   Yape ya procesadas; nunca `cancelAllNotifications()`; no tocar otras apps. Prueba instrumentada en el emulador.
   Dep.: B07.
-- [ ] **B09 — Mantener vivo el servicio.** Servicio en primer plano con notificación fija, `requestRebind`,
+- [x] **B09 — Mantener vivo el servicio.** Servicio en primer plano con notificación fija, `requestRebind`,
   `BOOT_COMPLETED`, solicitud de exención de batería. Dep.: B07. Par.: B08 solo si no comparten
   `AndroidManifest.xml` (lo comparten: en secuencia).
 - [x] **B10 — Etapa 3: persistencia local.** Room con la tabla de ARQUITECTURA §3.5, clave de idempotencia §3.4,
