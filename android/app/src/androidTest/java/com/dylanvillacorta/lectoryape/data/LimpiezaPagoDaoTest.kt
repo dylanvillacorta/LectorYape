@@ -70,16 +70,43 @@ class LimpiezaPagoDaoTest {
             publicadoEn = ahoraMs - 2 * unDiaMs,
             seqServidor = 1L
         )
-        // 2. Publicado de hace 1 hora: debe conservarse.
+        // 2. Publicado insertado como pendiente y marcado publicado via DAO: debe borrarse.
+        val publicadoViaTransicion = pago(
+            clave = "pub-via-transicion",
+            estado = EstadoPago.PENDIENTE,
+            postTime = ahoraMs - 2 * unDiaMs,
+            guardadoEn = ahoraMs - 2 * unDiaMs,
+            publicadoEn = null,
+            seqServidor = null
+        )
+        // 3. Publicado un milisegundo antes del corte (24h + 1ms): debe borrarse.
+        val publicadoUnMsAntes = pago(
+            clave = "pub-un-ms-antes-corte",
+            estado = EstadoPago.PUBLICADO,
+            postTime = corteEnMs - 1L,
+            guardadoEn = corteEnMs - 1L,
+            publicadoEn = corteEnMs - 1L,
+            seqServidor = 2L
+        )
+        // 4. Publicado exactamente en el corte (24h exactas): debe conservarse.
+        val publicadoEnCorte = pago(
+            clave = "pub-en-corte",
+            estado = EstadoPago.PUBLICADO,
+            postTime = corteEnMs,
+            guardadoEn = corteEnMs,
+            publicadoEn = corteEnMs,
+            seqServidor = 3L
+        )
+        // 5. Publicado de hace 1 hora: debe conservarse.
         val publicadoReciente = pago(
             clave = "pub-1-hora",
             estado = EstadoPago.PUBLICADO,
             postTime = ahoraMs - unaHoraMs,
             guardadoEn = ahoraMs - unaHoraMs,
             publicadoEn = ahoraMs - unaHoraMs,
-            seqServidor = 2L
+            seqServidor = 4L
         )
-        // 3. Pendiente de hace 10 dias: nunca debe borrarse.
+        // 6. Pendiente de hace 10 dias: nunca debe borrarse.
         val pendienteViejo = pago(
             clave = "pend-10-dias",
             estado = EstadoPago.PENDIENTE,
@@ -88,32 +115,56 @@ class LimpiezaPagoDaoTest {
             publicadoEn = null,
             seqServidor = null
         )
-        // 4. Publicado sin publicado_en: no debe borrarse.
+        // 7. Pendiente antiguo incluso con publicado_en antiguo no nulo: nunca debe borrarse.
+        val pendienteConFechaVieja = pago(
+            clave = "pend-con-fecha-vieja",
+            estado = EstadoPago.PENDIENTE,
+            postTime = ahoraMs - 10 * unDiaMs,
+            guardadoEn = ahoraMs - 10 * unDiaMs,
+            publicadoEn = ahoraMs - 10 * unDiaMs,
+            seqServidor = null
+        )
+        // 8. Publicado sin publicado_en: no debe borrarse.
         val publicadoSinFecha = pago(
             clave = "pub-sin-fecha",
             estado = EstadoPago.PUBLICADO,
             postTime = ahoraMs - 5 * unDiaMs,
             guardadoEn = ahoraMs - 5 * unDiaMs,
             publicadoEn = null,
-            seqServidor = 3L
-        )
-        // 5. Publicado exactamente en el corte (no es anterior): debe conservarse.
-        val publicadoEnCorte = pago(
-            clave = "pub-en-corte",
-            estado = EstadoPago.PUBLICADO,
-            postTime = corteEnMs,
-            guardadoEn = corteEnMs,
-            publicadoEn = corteEnMs,
-            seqServidor = 4L
+            seqServidor = 5L
         )
 
         listOf(
             publicadoViejo,
+            publicadoViaTransicion,
+            publicadoUnMsAntes,
+            publicadoEnCorte,
             publicadoReciente,
             pendienteViejo,
-            publicadoSinFecha,
-            publicadoEnCorte
+            pendienteConFechaVieja,
+            publicadoSinFecha
         ).forEach { dao.guardarYConfirmar(it) }
+
+        assertEquals(
+            1,
+            dao.marcarPublicado(
+                clave = "pub-via-transicion",
+                seqServidor = 6L,
+                publicadoEn = ahoraMs - 2 * unDiaMs
+            )
+        )
+
+        // Comprobar que el TypeConverter del DAO guardo exactamente los literales esperados en SQLite.
+        db.openHelper.readableDatabase.query(
+            "SELECT clave, estado FROM pagos WHERE clave IN ('pub-via-transicion', 'pend-10-dias')"
+        ).use { cursor ->
+            val estadosEnSqlite = mutableMapOf<String, String>()
+            while (cursor.moveToNext()) {
+                estadosEnSqlite[cursor.getString(0)] = cursor.getString(1)
+            }
+            assertEquals(PagoEntity.ESTADO_PUBLICADO, estadosEnSqlite["pub-via-transicion"])
+            assertEquals(PagoEntity.ESTADO_PENDIENTE, estadosEnSqlite["pend-10-dias"])
+        }
 
         val limpiador = LimpiadorPagosLocales(
             repositorio = { corte -> dao.borrarPublicadosAnterioresA(corte) },
@@ -122,13 +173,16 @@ class LimpiezaPagoDaoTest {
 
         val borrados = limpiador.limpiar()
 
-        assertEquals(1, borrados)
+        assertEquals(3, borrados)
         assertNull(dao.obtenerPorClave("pub-2-dias"))
+        assertNull(dao.obtenerPorClave("pub-via-transicion"))
+        assertNull(dao.obtenerPorClave("pub-un-ms-antes-corte"))
+        assertNotNull(dao.obtenerPorClave("pub-en-corte"))
         assertNotNull(dao.obtenerPorClave("pub-1-hora"))
         assertNotNull(dao.obtenerPorClave("pend-10-dias"))
+        assertNotNull(dao.obtenerPorClave("pend-con-fecha-vieja"))
         assertNotNull(dao.obtenerPorClave("pub-sin-fecha"))
-        assertNotNull(dao.obtenerPorClave("pub-en-corte"))
-        assertEquals(1, dao.contarPorEstado(EstadoPago.PENDIENTE))
+        assertEquals(2, dao.contarPorEstado(EstadoPago.PENDIENTE))
         assertEquals(3, dao.contarPorEstado(EstadoPago.PUBLICADO))
     }
 }

@@ -31,4 +31,28 @@ class LimpiadorPagosLocalesTest {
         assertEquals(3, borrados)
         assertEquals(ahoraMs - 86_400_000L, corteRecibido)
     }
+
+    @Test
+    fun corteDe24HorasRespetaLimiteExactoConRelojInyectado() = runTest {
+        val baseAhoraMs = 1_750_000_000_000L
+        val corteEnLimite = LimpiadorPagosLocales.calcularCorteMs(baseAhoraMs)
+        val registros = mutableMapOf(
+            "justo-en-limite" to corteEnLimite,
+            "un-ms-antes" to corteEnLimite - 1L
+        )
+
+        val repo = RepositorioLimpiezaPagos { corte ->
+            val aBorrar = registros.filterValues { it < corte }.keys.toList()
+            aBorrar.forEach { registros.remove(it) }
+            aBorrar.size
+        }
+
+        val limpiador = LimpiadorPagosLocales(
+            repositorio = repo,
+            reloj = RelojPublicador { baseAhoraMs }
+        )
+
+        assertEquals(1, limpiador.limpiar())
+        assertEquals(setOf("justo-en-limite"), registros.keys)
+    }
 }
