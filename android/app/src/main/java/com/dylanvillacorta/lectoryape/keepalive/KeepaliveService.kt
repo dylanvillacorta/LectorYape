@@ -42,6 +42,7 @@ class KeepaliveService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val pruebaConexionEnCurso = AtomicBoolean(false)
+    private val latidoLock = Any()
     private var latidoJob: Job? = null
 
     override fun onCreate() {
@@ -78,8 +79,10 @@ class KeepaliveService : Service() {
 
     override fun onDestroy() {
         corriendo.set(false)
-        latidoJob?.cancel()
-        latidoJob = null
+        synchronized(latidoLock) {
+            latidoJob?.cancel()
+            latidoJob = null
+        }
         serviceScope.cancel()
         super.onDestroy()
     }
@@ -124,19 +127,21 @@ class KeepaliveService : Service() {
      * Idempotente frente a multiples invocaciones de [onStartCommand]; se cancela en [onDestroy].
      */
     private fun iniciarBucleLatidoSiCorresponde() {
-        if (latidoJob?.isActive == true) {
-            return
-        }
-        val intervaloMs = intervaloLatidoMsOverride ?: PoliticaLatido.INTERVALO_LATIDO_MS
-        val retardoInicialMs = retardoInicialLatidoMsOverride ?: PoliticaLatido.RETARDO_INICIAL_MS
-        val enviador = crearEnviadorLatidoParaPruebas?.invoke(this)
-            ?: EnviadorLatido.desdeContexto(this) { tieneAccesoANotificaciones(this) }
-        latidoJob = serviceScope.launch {
-            enviador.ejecutarBucle(
-                versionApp = BuildConfig.VERSION_NAME,
-                intervaloMs = intervaloMs,
-                retardoInicialMs = retardoInicialMs
-            )
+        synchronized(latidoLock) {
+            if (latidoJob?.isActive == true) {
+                return
+            }
+            val intervaloMs = intervaloLatidoMsOverride ?: PoliticaLatido.INTERVALO_LATIDO_MS
+            val retardoInicialMs = retardoInicialLatidoMsOverride ?: PoliticaLatido.RETARDO_INICIAL_MS
+            val enviador = crearEnviadorLatidoParaPruebas?.invoke(this)
+                ?: EnviadorLatido.desdeContexto(this) { tieneAccesoANotificaciones(this) }
+            latidoJob = serviceScope.launch {
+                enviador.ejecutarBucle(
+                    versionApp = BuildConfig.VERSION_NAME,
+                    intervaloMs = intervaloMs,
+                    retardoInicialMs = retardoInicialMs
+                )
+            }
         }
     }
 

@@ -91,13 +91,13 @@ class EnviadorLatido(
 ) {
 
     suspend fun enviarUnaVez(versionApp: String): ResultadoCicloLatido {
-        val urlBase = configuracion.obtenerUrlServidor()?.trim()
-        val token = configuracion.obtenerTokenApp()?.trim()
-        if (!PoliticaLatido.debeEnviarLatido(urlBase, token)) {
-            return ResultadoCicloLatido.OmitidoSinConfiguracion
-        }
-
         return try {
+            val urlBase = configuracion.obtenerUrlServidor()?.trim()
+            val token = configuracion.obtenerTokenApp()?.trim()
+            if (!PoliticaLatido.debeEnviarLatido(urlBase, token)) {
+                return ResultadoCicloLatido.OmitidoSinConfiguracion
+            }
+
             val pendientes = contadorPendientes.contarPendientes()
             val permisoNotificaciones = verificadorPermiso.tienePermiso()
             val latido = PoliticaLatido.construirLatido(
@@ -208,7 +208,7 @@ class EnviadorLatido(
             }
             return EnviadorLatido(
                 configuracion = configAdaptador,
-                cliente = ClienteLectorYapeHttp(),
+                cliente = ClienteLectorYapeHttp.instanciaCompartida(),
                 contadorPendientes = ContadorPendientesLatido {
                     dao.contarPorEstado(EstadoPago.PENDIENTE)
                 },

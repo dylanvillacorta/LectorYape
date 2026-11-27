@@ -225,6 +225,129 @@ class EnviadorLatidoTest {
         assertEquals(3, cliente.llamadasLatido)
     }
 
+    @Test
+    fun falloDeRedO500EnUnCicloNoSeReintentaYElSiguienteCicloRecuperaExito() = runTest {
+        val respuestas = ArrayDeque(
+            listOf(
+                ResultadoLatido.ErrorTransitorio("Error HTTP 500", 500),
+                ResultadoLatido.Ok
+            )
+        )
+        val config = FakeConfiguracionLatido(
+            url = "https://pagos.ejemplo.com",
+            token = "tok"
+        )
+        val cliente = object : ClienteServidor {
+            var llamadasLatido = 0
+            override suspend fun enviarPago(
+                urlBase: String,
+                tokenApp: String,
+                pago: PagoNuevo
+            ): ResultadoEnvioPago = ResultadoEnvioPago.Exito(1L, false)
+
+            override suspend fun verificarSalud(urlBase: String): ResultadoSalud = ResultadoSalud.Ok
+
+            override suspend fun enviarLatido(
+                urlBase: String,
+                tokenApp: String,
+                latido: Latido
+            ): ResultadoLatido {
+                llamadasLatido++
+                return respuestas.removeFirst()
+            }
+        }
+        var tiempoActual = 0L
+        val enviador = EnviadorLatido(
+            configuracion = config,
+            cliente = cliente,
+            contadorPendientes = { 2 },
+            verificadorPermiso = { true },
+            reloj = { tiempoActual },
+            registrador = FakeRegistradorLatido()
+        )
+
+        val job = launch {
+            enviador.ejecutarBucle(
+                versionApp = "0.1.0",
+                intervaloMs = 300_000L,
+                retardoInicialMs = 2_000L
+            )
+        }
+
+        advanceTimeBy(2_000L)
+        tiempoActual = 2_000L
+        runCurrent()
+        assertEquals(1, cliente.llamadasLatido)
+        assertEquals(EstadoUltimoLatido.ERROR, config.ultimoEstado)
+
+        // No debe haber reintentos antes de cumplirse los 5 minutos.
+        advanceTimeBy(299_000L)
+        runCurrent()
+        assertEquals(1, cliente.llamadasLatido)
+
+        advanceTimeBy(1_000L)
+        tiempoActual = 302_000L
+        runCurrent()
+        assertEquals(2, cliente.llamadasLatido)
+        assertEquals(EstadoUltimoLatido.EXITO, config.ultimoEstado)
+        assertEquals(302_000L, config.ultimaHoraMs)
+
+        job.cancel()
+    }
+
+    @Test
+    fun excepcionAlLeerConfiguracionSeCapturaYNoRompeElBucle() = runTest {
+        var fallarLecturaToken = true
+        var estadoGuardado: EstadoUltimoLatido? = null
+        val config = object : ConfiguracionLatido {
+            override fun obtenerUrlServidor(): String = "https://pagos.ejemplo.com"
+            override fun obtenerTokenApp(): String {
+                if (fallarLecturaToken) {
+                    throw IllegalStateException("Keystore ocupado")
+                }
+                return "tok-valido"
+            }
+            override fun obtenerDeviceId(): String = "dev-test"
+            override fun guardarResultadoUltimoLatido(
+                estado: EstadoUltimoLatido,
+                detalle: String,
+                ocurridoEnMs: Long
+            ) {
+                estadoGuardado = estado
+            }
+        }
+        val cliente = FakeClienteLatido(respuesta = ResultadoLatido.Ok)
+        val enviador = EnviadorLatido(
+            configuracion = config,
+            cliente = cliente,
+            contadorPendientes = { 0 },
+            verificadorPermiso = { true },
+            reloj = { 10_000L },
+            registrador = FakeRegistradorLatido()
+        )
+
+        val job = launch {
+            enviador.ejecutarBucle(
+                versionApp = "0.1.0",
+                intervaloMs = 300_000L,
+                retardoInicialMs = 2_000L
+            )
+        }
+
+        advanceTimeBy(2_000L)
+        runCurrent()
+        assertEquals(0, cliente.llamadasLatido)
+        assertEquals(EstadoUltimoLatido.ERROR, estadoGuardado)
+
+        fallarLecturaToken = false
+        advanceTimeBy(300_000L)
+        runCurrent()
+        assertEquals(1, cliente.llamadasLatido)
+        assertEquals(EstadoUltimoLatido.EXITO, estadoGuardado)
+
+        job.cancel()
+    }
+
     private class FakeConfiguracionLatido(
         private val url: String?,
         private val token: String?,
