@@ -60,7 +60,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   Dep.: B09, B11 y B06.
 - [ ] **B13 — Interfaz.** Pantalla de configuración (URL, token cifrado con Keystore, «Probar conexión», estado de
   permisos) y visor de eventos con `RecyclerView` desde Room. Dep.: B10. Par.: B11 si no comparten archivos.
-- [ ] **B14 — Limpieza local diaria.** WorkManager periódico que borra `publicado` con más de 1 día; nunca
+- [x] **B14 — Limpieza local diaria.** WorkManager periódico que borra `publicado` con más de 1 día; nunca
   `pendiente`. Dep.: B11.
 
 ## Entrega

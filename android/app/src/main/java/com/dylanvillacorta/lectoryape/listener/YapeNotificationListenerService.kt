@@ -15,6 +15,7 @@ import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter.LOG_TAG
+import com.dylanvillacorta.lectoryape.sync.EncoladorLimpieza
 import com.dylanvillacorta.lectoryape.sync.EncoladorPublicador
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -111,6 +112,11 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 encoladorPublicacion.encolar("onListenerConnected")
             }.onFailure { ex ->
                 Log.w(LOG_TAG, "onListenerConnected: no se pudo encolar publicador", ex)
+            }
+            runCatching {
+                EncoladorLimpieza.programar(applicationContext)
+            }.onFailure { ex ->
+                Log.w(LOG_TAG, "onListenerConnected: no se pudo programar limpieza diaria", ex)
             }
         }
     }
