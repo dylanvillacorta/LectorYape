@@ -8,8 +8,10 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter.LOG_TAG
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Etapa 2: servicio de lectura y limpieza selectiva de notificaciones de Yape.
@@ -18,6 +20,9 @@ import java.util.IdentityHashMap
  */
 class YapeNotificationListenerService : NotificationListenerService() {
 
+    private val coordinador = CoordinadorLimpieza()
+
+    @Volatile
     internal var procesador: ProcesadorNotificacion = ProcesadorNotificacion { sbn ->
         val record = NotificationRecordExtractor.toLogRecord(sbn)
         NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
@@ -25,44 +30,60 @@ class YapeNotificationListenerService : NotificationListenerService() {
         ResultadoProcesamiento.CONFIRMADO
     }
 
+    @Volatile
+    internal var cancelador: (String) -> Unit = { key -> cancelNotification(key) }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
-        Log.i(
-            LOG_TAG,
-            "onListenerConnected: yapePackage=${BuildConfig.YAPE_PACKAGE_NAME}, " +
-                "allowShell=${BuildConfig.ALLOW_SHELL_NOTIFICATIONS}, " +
-                "logOtherPackages=${BuildConfig.LOG_OTHER_PACKAGES}"
-        )
-        val activas = try {
-            activeNotifications
-        } catch (ex: SecurityException) {
-            Log.w(LOG_TAG, "onListenerConnected: SecurityException al consultar getActiveNotifications()", ex)
-            null
-        } catch (ex: Exception) {
-            Log.e(
+        instanciaActiva = WeakReference(this)
+        try {
+            Log.i(
                 LOG_TAG,
-                "onListenerConnected: error al consultar getActiveNotifications(): ${ex.javaClass.simpleName}",
-                ex
+                "onListenerConnected: yapePackage=${BuildConfig.YAPE_PACKAGE_NAME}, " +
+                    "allowShell=${BuildConfig.ALLOW_SHELL_NOTIFICATIONS}, " +
+                    "logOtherPackages=${BuildConfig.LOG_OTHER_PACKAGES}"
             )
-            null
-        }
-
-        if (activas == null) {
-            Log.w(LOG_TAG, "onListenerConnected: getActiveNotifications() devolvio null; sin activas por revisar")
-            return
-        }
-
-        Log.i(LOG_TAG, "onListenerConnected: revisando ${activas.size} notificaciones activas")
-        for (sbn in activas) {
-            if (sbn != null) {
-                manejarNotificacion(sbn, origen = "CONNECTED")
+            val activas = try {
+                activeNotifications
+            } catch (ex: SecurityException) {
+                Log.w(LOG_TAG, "onListenerConnected: SecurityException al consultar getActiveNotifications()", ex)
+                null
+            } catch (ex: Exception) {
+                Log.e(
+                    LOG_TAG,
+                    "onListenerConnected: error al consultar getActiveNotifications(): ${ex.javaClass.simpleName}",
+                    ex
+                )
+                null
             }
+
+            if (activas == null) {
+                Log.w(LOG_TAG, "onListenerConnected: getActiveNotifications() devolvio null; sin activas por revisar")
+                return
+            }
+
+            Log.i(LOG_TAG, "onListenerConnected: revisando ${activas.size} notificaciones activas")
+            for (sbn in activas) {
+                if (sbn != null) {
+                    manejarNotificacion(sbn, origen = "CONNECTED")
+                }
+            }
+        } finally {
+            conectado.set(true)
         }
     }
 
     override fun onListenerDisconnected() {
+        conectado.set(false)
+        instanciaActiva = null
         super.onListenerDisconnected()
         Log.i(LOG_TAG, "onListenerDisconnected")
+    }
+
+    override fun onDestroy() {
+        conectado.set(false)
+        instanciaActiva = null
+        super.onDestroy()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -102,13 +123,14 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 return
             }
 
-            LimpiadorNotificaciones.procesarYLimpiar(
+            coordinador.procesarYLimpiar(
                 packageName = sbn.packageName,
                 yapePackageName = BuildConfig.YAPE_PACKAGE_NAME,
                 allowShell = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
                 isOngoing = sbn.isOngoing,
                 isClearable = sbn.isClearable,
                 key = sbn.key,
+                postTime = sbn.postTime,
                 procesar = {
                     try {
                         procesador.procesar(sbn)
@@ -123,15 +145,18 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 },
                 alCancelar = { key ->
                     try {
-                        cancelNotification(key)
+                        cancelador(key)
                         Log.i(
                             LOG_TAG,
                             "CANCELADA origen=$origen paquete=${sbn.packageName} id=${sbn.id} key=$key"
                         )
+                        true
                     } catch (ex: SecurityException) {
                         Log.e(LOG_TAG, "SecurityException al cancelar key=$key", ex)
+                        false
                     } catch (ex: Exception) {
                         Log.e(LOG_TAG, "Error al cancelar key=$key: ${ex.javaClass.simpleName}", ex)
+                        false
                     }
                 },
                 alOmitir = { motivo ->
@@ -178,6 +203,17 @@ class YapeNotificationListenerService : NotificationListenerService() {
         } catch (ex: Exception) {
             Log.e(LOG_TAG, "Error al procesar notificacion REMOVED: ${ex.javaClass.simpleName}", ex)
         }
+    }
+
+    companion object {
+        private val conectado = AtomicBoolean(false)
+
+        @Volatile
+        private var instanciaActiva: WeakReference<YapeNotificationListenerService>? = null
+
+        internal fun estaConectado(): Boolean = conectado.get()
+
+        internal fun obtenerInstanciaActiva(): YapeNotificationListenerService? = instanciaActiva?.get()
     }
 }
 

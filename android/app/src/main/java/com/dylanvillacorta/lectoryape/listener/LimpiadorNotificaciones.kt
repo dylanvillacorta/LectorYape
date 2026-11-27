@@ -37,7 +37,10 @@ object LimpiadorNotificaciones {
         yapePackageName: String,
         allowShell: Boolean
     ): Boolean {
-        if (packageName == yapePackageName) {
+        if (packageName.isNullOrBlank()) {
+            return false
+        }
+        if (yapePackageName.isNotBlank() && packageName == yapePackageName) {
             return true
         }
         return allowShell && packageName == NotificationLogFormatter.SHELL_PACKAGE_NAME
@@ -109,6 +112,97 @@ object LimpiadorNotificaciones {
         ) {
             DecisionLimpieza.Cancelar -> alCancelar(key!!)
             is DecisionLimpieza.Omitir -> alOmitir(decision.motivo)
+        }
+    }
+}
+
+/**
+ * Coordina el procesamiento y la limpieza para evitar ejecuciones concurrentes o doble
+ * cancelacion de la misma instancia `(key, postTime)` entre `onNotificationPosted` y
+ * `onListenerConnected`.
+ */
+internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
+
+    init {
+        require(maxRecientes > 0) { "maxRecientes debe ser positivo" }
+    }
+
+    private data class IdentidadNotificacion(val key: String, val postTime: Long)
+
+    private val stripes = Array(16) { Any() }
+    private val stateLock = Any()
+    private val canceladasRecientes = object : LinkedHashMap<IdentidadNotificacion, Boolean>(
+        maxRecientes,
+        0.75f,
+        false
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<IdentidadNotificacion, Boolean>?): Boolean {
+            return size > maxRecientes
+        }
+    }
+
+    fun procesarYLimpiar(
+        packageName: String?,
+        yapePackageName: String,
+        allowShell: Boolean,
+        isOngoing: Boolean,
+        isClearable: Boolean,
+        key: String?,
+        postTime: Long,
+        procesar: () -> ResultadoProcesamiento,
+        alCancelar: (String) -> Boolean,
+        alOmitir: (String) -> Unit
+    ) {
+        if (!LimpiadorNotificaciones.esPaqueteEscuchado(packageName, yapePackageName, allowShell)) {
+            alOmitir("paquete no escuchado: ${packageName ?: "<null>"}")
+            return
+        }
+
+        if (key.isNullOrBlank()) {
+            LimpiadorNotificaciones.procesarYLimpiar(
+                packageName = packageName,
+                yapePackageName = yapePackageName,
+                allowShell = allowShell,
+                isOngoing = isOngoing,
+                isClearable = isClearable,
+                key = key,
+                procesar = procesar,
+                alCancelar = { alCancelar(it) },
+                alOmitir = alOmitir
+            )
+            return
+        }
+
+        val identidad = IdentidadNotificacion(key = key, postTime = postTime)
+        val stripeLock = stripes[(identidad.hashCode() and Int.MAX_VALUE) % stripes.size]
+
+        synchronized(stripeLock) {
+            val yaCancelada = synchronized(stateLock) { canceladasRecientes.containsKey(identidad) }
+            if (yaCancelada) {
+                alOmitir("notificacion ya procesada y cancelada recientemente")
+                return
+            }
+
+            var cancelacionExitosa = false
+            LimpiadorNotificaciones.procesarYLimpiar(
+                packageName = packageName,
+                yapePackageName = yapePackageName,
+                allowShell = allowShell,
+                isOngoing = isOngoing,
+                isClearable = isClearable,
+                key = key,
+                procesar = procesar,
+                alCancelar = { notifKey ->
+                    cancelacionExitosa = alCancelar(notifKey)
+                },
+                alOmitir = alOmitir
+            )
+
+            if (cancelacionExitosa) {
+                synchronized(stateLock) {
+                    canceladasRecientes[identidad] = true
+                }
+            }
         }
     }
 }

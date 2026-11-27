@@ -1,6 +1,11 @@
 package com.dylanvillacorta.lectoryape.listener
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,7 +53,7 @@ class LimpiadorNotificacionesTest {
         )
         assertTrue(shellEnRelease is DecisionLimpieza.Omitir)
 
-        listOf("com.whatsapp", "com.android.systemui", "com.dylanvillacorta.lectoryape.debug", null, "").forEach { pkg ->
+        listOf("com.whatsapp", "com.android.systemui", "com.dylanvillacorta.lectoryape.debug", null, "", "   ").forEach { pkg ->
             val decision = LimpiadorNotificaciones.evaluarCancelacion(
                 packageName = pkg,
                 yapePackageName = yapePackage,
@@ -60,6 +65,17 @@ class LimpiadorNotificacionesTest {
             )
             assertTrue("No debe cancelar paquete $pkg", decision is DecisionLimpieza.Omitir)
         }
+
+        val yapeVacio = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = "",
+            yapePackageName = "",
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-empty",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertTrue(yapeVacio is DecisionLimpieza.Omitir)
     }
 
     @Test
@@ -213,26 +229,162 @@ class LimpiadorNotificacionesTest {
     }
 
     @Test
+    fun coordinadorEvitaDobleProcesamientoYCancelacionConcurrenteOSeguida() {
+        val coordinador = CoordinadorLimpieza()
+        val procesados = AtomicInteger(0)
+        val cancelados = AtomicInteger(0)
+        val omitidos = AtomicInteger(0)
+        val inicio = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(4)
+
+        try {
+            val futuros = (1..8).map {
+                pool.submit {
+                    assertTrue(inicio.await(5, TimeUnit.SECONDS))
+                    coordinador.procesarYLimpiar(
+                        packageName = yapePackage,
+                        yapePackageName = yapePackage,
+                        allowShell = false,
+                        isOngoing = false,
+                        isClearable = true,
+                        key = "key-dup",
+                        postTime = 1795791930000L,
+                        procesar = {
+                            procesados.incrementAndGet()
+                            Thread.sleep(20)
+                            ResultadoProcesamiento.CONFIRMADO
+                        },
+                        alCancelar = {
+                            cancelados.incrementAndGet()
+                            true
+                        },
+                        alOmitir = { omitidos.incrementAndGet() }
+                    )
+                }
+            }
+            inicio.countDown()
+            futuros.forEach { it.get(5, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertEquals(1, procesados.get())
+        assertEquals(1, cancelados.get())
+        assertEquals(7, omitidos.get())
+
+        // Misma key con nuevo postTime (reutilizacion de key por Yape) si se procesa y cancela.
+        coordinador.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-dup",
+            postTime = 1795791935000L,
+            procesar = {
+                procesados.incrementAndGet()
+                ResultadoProcesamiento.CONFIRMADO
+            },
+            alCancelar = {
+                cancelados.incrementAndGet()
+                true
+            },
+            alOmitir = { omitidos.incrementAndGet() }
+        )
+
+        assertEquals(2, procesados.get())
+        assertEquals(2, cancelados.get())
+    }
+
+    @Test
+    fun coordinadorPermiteReintentoSiProcesarOCancelarFallan() {
+        val coordinador = CoordinadorLimpieza()
+        val fallarProcesar = AtomicBoolean(true)
+        val fallarCancelar = AtomicBoolean(true)
+        var cancelados = 0
+
+        // 1. Falla procesamiento -> no cancela y no marca como cancelada.
+        coordinador.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-retry",
+            postTime = 1000L,
+            procesar = {
+                if (fallarProcesar.get()) ResultadoProcesamiento.FALLIDO else ResultadoProcesamiento.CONFIRMADO
+            },
+            alCancelar = {
+                cancelados++
+                true
+            },
+            alOmitir = {}
+        )
+        assertEquals(0, cancelados)
+
+        // 2. Procesamiento confirmado, pero cancelacion falla -> permite reintento.
+        fallarProcesar.set(false)
+        coordinador.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-retry",
+            postTime = 1000L,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = {
+                if (fallarCancelar.get()) {
+                    false
+                } else {
+                    cancelados++
+                    true
+                }
+            },
+            alOmitir = {}
+        )
+        assertEquals(0, cancelados)
+
+        // 3. Reintento exitoso -> cancela una vez y luego ya omite repeticiones.
+        fallarCancelar.set(false)
+        repeat(2) {
+            coordinador.procesarYLimpiar(
+                packageName = yapePackage,
+                yapePackageName = yapePackage,
+                allowShell = false,
+                isOngoing = false,
+                isClearable = true,
+                key = "key-retry",
+                postTime = 1000L,
+                procesar = { ResultadoProcesamiento.CONFIRMADO },
+                alCancelar = {
+                    cancelados++
+                    true
+                },
+                alOmitir = {}
+            )
+        }
+        assertEquals(1, cancelados)
+    }
+
+    @Test
     fun prohibidoCancelAllNotificationsEnCodigoFuente() {
-        val mainJavaDir = listOf(
-            File("src/main/java"),
-            File("app/src/main/java")
+        val mainDir = listOf(
+            File("src/main"),
+            File("app/src/main")
         ).firstOrNull { it.isDirectory }
-            ?: error("No se encontro src/main/java desde ${File(".").absolutePath}")
+            ?: error("No se encontro src/main desde ${File(".").absolutePath}")
 
-        val ktFiles = mainJavaDir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
-        assertTrue("Debe existir al menos un archivo en listener", ktFiles.any { it.path.contains("listener") })
+        val sourceFiles = mainDir.walkTopDown()
+            .filter { it.isFile && (it.extension == "kt" || it.extension == "java") }
+            .toList()
+        assertTrue("Debe existir al menos un archivo fuente en listener", sourceFiles.any { it.path.contains("listener") })
 
-        val blockCommentRegex = Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL)
-        val lineCommentRegex = Regex("//.*")
-
-        ktFiles.forEach { file ->
-            val sinComentarios = file.readText()
-                .replace(blockCommentRegex, "")
-                .replace(lineCommentRegex, "")
+        sourceFiles.forEach { file ->
             assertFalse(
                 "Uso prohibido de cancelAllNotifications en ${file.path}",
-                sinComentarios.contains("cancelAllNotifications")
+                file.readText().contains("cancelAllNotifications")
             )
         }
     }

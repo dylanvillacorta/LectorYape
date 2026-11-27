@@ -21,7 +21,9 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter
 import com.dylanvillacorta.lectoryape.listener.NotificationRecordExtractor
+import com.dylanvillacorta.lectoryape.listener.ProcesadorNotificacion
 import com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService
+import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -162,7 +164,9 @@ class YapeNotificationListenerServiceTest {
         )
 
         val otraAppNotifId = 9901
-        val shellTag = "yape-test-b08-${System.currentTimeMillis()}"
+        val shellTagPosted = "yape-test-b08-posted-${System.currentTimeMillis()}"
+        val shellTagConnected = "yape-test-b08-conn-${System.currentTimeMillis()}"
+        var procesadorOriginal: ProcesadorNotificacion? = null
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -171,10 +175,14 @@ class YapeNotificationListenerServiceTest {
                     "pm grant ${targetContext.packageName} ${Manifest.permission.POST_NOTIFICATIONS}"
                 )
             }
-            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
 
-            // Esperar brevemente a que el sistema enlace el NotificationListenerService.
-            Thread.sleep(1500)
+            // Asegurar estado inicial desconectado y publicar una notificacion pendiente antes de enlazar
+            // para verificar la red de seguridad de onListenerConnected().
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
 
             // 1. Publicar una notificacion desde otro paquete (la propia app debug, distinta a Yape y shell).
             val otraAppNotif = Notification.Builder(targetContext, channelId)
@@ -191,39 +199,125 @@ class YapeNotificationListenerServiceTest {
                 }
             )
 
-            // 2. Publicar una notificacion simulada desde com.android.shell (paquete escuchado en debug).
-            runShellCommand(
+            // Publicar una notificacion simulada acumulada antes de permitir el listener.
+            val salidaConn = runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'Juan Perez te envio S/ 25.50' " +
-                    "-t 'Yape!' $shellTag 'Juan Perez te envio S/ 25.50'"
+                "cmd notification post -S bigtext --bigtext 'Ana Torres te envio S/ 15.00' " +
+                    "-t 'Yape!' $shellTagConnected 'Ana Torres te envio S/ 15.00' 2>&1"
+            )
+            assertTrue(
+                "La notificacion acumulada ($shellTagConnected) debe estar activa antes de conectar. Salida: $salidaConn",
+                esperarCondicion(timeoutMs = 5000) {
+                    notificacionShellActiva(uiAutomation, shellTagConnected)
+                }
             )
 
-            // 3. Comprobar que la simulada de com.android.shell desaparece de las activas.
-            val shellCancelada = esperarCondicion(timeoutMs = 10000) {
-                val dump = runShellCommand(uiAutomation, "dumpsys notification --noredact")
-                dump.lineSequence().none { line ->
-                    line.contains("NotificationRecord(") && line.contains(shellTag)
+            // 2. Habilitar el listener y esperar deterministamente a que onListenerConnected() complete.
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El NotificationListenerService debio conectarse dentro del tiempo limite",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            // La red de seguridad de onListenerConnected() debio cancelar la notificacion acumulada.
+            assertTrue(
+                "La notificacion acumulada ($shellTagConnected) debio cancelarse en onListenerConnected",
+                esperarCondicion(timeoutMs = 10000) {
+                    !notificacionShellActiva(uiAutomation, shellTagConnected)
                 }
+            )
+
+            // 3. Registrar tags procesados y publicar una notificacion simulada en caliente (onNotificationPosted).
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()
+            assertTrue("Debe existir instancia activa del servicio conectado", servicioActivo != null)
+            val tagsProcesados = CopyOnWriteArrayList<String?>()
+            val original = servicioActivo!!.procesador
+            procesadorOriginal = original
+            servicioActivo.procesador = ProcesadorNotificacion { sbn ->
+                tagsProcesados.add(sbn.tag)
+                original.procesar(sbn)
+            }
+
+            val salidaPosted = runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext 'Juan Perez te envio S/ 25.50' " +
+                    "-t 'Yape!' $shellTagPosted 'Juan Perez te envio S/ 25.50' 2>&1"
+            )
+            assertTrue(
+                "cmd notification post no debio fallar. Salida: $salidaPosted",
+                !salidaPosted.contains("Error", ignoreCase = true) &&
+                    !salidaPosted.contains("Unknown", ignoreCase = true)
+            )
+
+            // 4. Comprobar que el listener proceso la simulada y desaparece de las activas.
+            assertTrue(
+                "El listener debio procesar la notificacion simulada ($shellTagPosted)",
+                esperarCondicion(timeoutMs = 10000) { tagsProcesados.contains(shellTagPosted) }
+            )
+            val shellCancelada = esperarCondicion(timeoutMs = 10000) {
+                !notificacionShellActiva(uiAutomation, shellTagPosted)
             }
             assertTrue(
-                "La notificacion simulada ($shellTag) debio ser cancelada tras procesarse",
+                "La notificacion simulada ($shellTagPosted) debio ser cancelada tras procesarse",
                 shellCancelada
             )
 
-            // 4. Comprobar que la de la otra app sigue presente.
+            // 5. Llamar cancelNotification sobre una key inexistente no debe lanzar excepcion.
+            servicioActivo.cancelNotification("0|com.bcp.innovacxion.yapeapp|999999|inexistente|1")
+
+            // 6. Comprobar que la de la otra app sigue presente intacta.
             assertTrue(
                 "La notificacion de otra app ($otraAppNotifId) no debio cancelarse",
                 notificationManager.activeNotifications.any { it.id == otraAppNotifId }
             )
         } finally {
+            procesadorOriginal?.let { original ->
+                YapeNotificationListenerService.obtenerInstanciaActiva()?.procesador = original
+            }
+            limpiarNotificacionesShellSiQuedan(shellTagPosted, shellTagConnected)
             notificationManager.cancel(otraAppNotifId)
+            notificationManager.deleteNotificationChannel(channelId)
             runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    private fun notificacionShellActiva(uiAutomation: android.app.UiAutomation, tag: String): Boolean {
+        val dump = runShellCommand(uiAutomation, "dumpsys notification --noredact")
+        return dump.lineSequence().any { line ->
+            line.contains("NotificationRecord(") && line.contains(tag)
+        }
+    }
+
+    private fun limpiarNotificacionesShellSiQuedan(vararg tags: String) {
+        val servicio = YapeNotificationListenerService.obtenerInstanciaActiva() ?: return
+        val tagSet = tags.toSet()
+        runCatching {
+            servicio.activeNotifications
+                ?.filter { it.packageName == NotificationLogFormatter.SHELL_PACKAGE_NAME && it.tag in tagSet }
+                ?.forEach { servicio.cancelNotification(it.key) }
         }
     }
 
     private fun runShellCommand(uiAutomation: android.app.UiAutomation, command: String): String {
         val pfd = uiAutomation.executeShellCommand(command)
         return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
+    }
+
+    private fun runShScript(uiAutomation: android.app.UiAutomation, script: String): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val fds = uiAutomation.executeShellCommandRw("sh")
+            val stdout = fds[0]
+            val stdin = fds[1]
+            ParcelFileDescriptor.AutoCloseOutputStream(stdin).bufferedWriter().use { writer ->
+                writer.write(script)
+                writer.newLine()
+                writer.write("exit")
+                writer.newLine()
+            }
+            return ParcelFileDescriptor.AutoCloseInputStream(stdout).bufferedReader().use { it.readText() }
+        }
+        return runShellCommand(uiAutomation, script)
     }
 
     private fun esperarCondicion(timeoutMs: Long, condicion: () -> Boolean): Boolean {
