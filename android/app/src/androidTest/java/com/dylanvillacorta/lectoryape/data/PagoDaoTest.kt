@@ -118,6 +118,24 @@ class PagoDaoTest {
         assertEquals(EstadoPago.PUBLICADO, publicado!!.estado)
         assertEquals(42L, publicado.seqServidor)
         assertEquals(5000L, publicado.publicadoEn)
+
+        // Un pago ya publicado no debe actualizarse ni volver a pendiente.
+        val reintentoUpdate = dao.marcarPublicado(
+            clave = "clave-2",
+            seqServidor = 99L,
+            publicadoEn = 8000L
+        )
+        assertEquals(0, reintentoUpdate)
+        val publicadoSinCambios = dao.obtenerPorClave("clave-2")!!
+        assertEquals(EstadoPago.PUBLICADO, publicadoSinCambios.estado)
+        assertEquals(42L, publicadoSinCambios.seqServidor)
+        assertEquals(5000L, publicadoSinCambios.publicadoEn)
+
+        val reingreso = dao.guardarYConfirmar(p2.copy(estado = EstadoPago.PENDIENTE, guardadoEn = 9000L))
+        assertEquals(ResultadoGuardado.YA_EXISTIA, reingreso)
+        assertEquals(EstadoPago.PUBLICADO, dao.obtenerPorClave("clave-2")!!.estado)
+
+        assertEquals(0, dao.marcarPublicado("clave-inexistente", 1L, 1000L))
     }
 
     @Test(expected = IllegalArgumentException::class)
