@@ -70,7 +70,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   `X.Y`, `latest` y `<sha-corto>`), `.github/workflows/android.yml` (lint, test y build sin firmar),
   `deploy/docker-compose.yml` de producción (solo el servidor, sin puertos en host, secretos por entorno),
   `scripts/bump-compose-tag.sh` y `scripts/pg-dump.sh`. Dep.: B03 y B04.
-- [ ] **B16 — Prueba de resistencia.** `scripts/emulator-check.sh`: crea y arranca el AVD `lectoryape-api33`, instala
+- [x] **B16 — Prueba de resistencia.** `scripts/emulator-check.sh`: crea y arranca el AVD `lectoryape-api33`, instala
   el APK, simula ráfagas de pagos, prueba reinicio, Doze y falta de red sin pérdidas ni duplicados, y mide el TOTAL PSS
   en reposo (50 MB o menos). Dep.: B12, B13 y B14.
 
