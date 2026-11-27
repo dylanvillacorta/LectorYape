@@ -56,7 +56,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   migración base, y parser de remitente y monto con pruebas unitarias. Dep.: B08.
 - [x] **B11 — Etapa 4: publicador.** Cliente `net` según el contrato, WorkManager con red y backoff, marcado
   `publicado` solo con `201`/`200`, manejo de `4xx`. Pruebas unitarias del cliente y del worker. Dep.: B10 y B05.
-- [ ] **B12 — Latido desde la app.** Bucle de 5 minutos en el servicio en primer plano con `POST /v1/latidos`.
+- [x] **B12 — Latido desde la app.** Bucle de 5 minutos en el servicio en primer plano con `POST /v1/latidos`.
   Dep.: B09, B11 y B06.
 - [x] **B13 — Interfaz.** Pantalla de configuración (URL, token cifrado con Keystore, «Probar conexión», estado de
   permisos) y visor de eventos con `RecyclerView` desde Room. Dep.: B10. Par.: B11 si no comparten archivos.
