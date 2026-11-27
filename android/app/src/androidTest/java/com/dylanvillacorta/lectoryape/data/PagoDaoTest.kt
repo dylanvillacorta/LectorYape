@@ -42,7 +42,7 @@ class PagoDaoTest {
             remitente = "María Núñez",
             monto = "25.00",
             textoCrudo = "María Núñez te envió S/ 25.00",
-            estado = PagoEntity.ESTADO_PENDIENTE,
+            estado = EstadoPago.PENDIENTE,
             guardadoEn = 1001L
         )
         val duplicado = original.copy(
@@ -60,7 +60,7 @@ class PagoDaoTest {
         assertEquals("María Núñez", guardado!!.remitente)
         assertEquals("25.00", guardado.monto)
         assertEquals(1001L, guardado.guardadoEn)
-        assertEquals(1, dao.contarPorEstado(PagoEntity.ESTADO_PENDIENTE))
+        assertEquals(1, dao.contarPorEstado(EstadoPago.PENDIENTE))
     }
 
     @Test
@@ -72,7 +72,7 @@ class PagoDaoTest {
             remitente = "Tercero",
             monto = "30.00",
             textoCrudo = "t3",
-            estado = PagoEntity.ESTADO_PENDIENTE,
+            estado = EstadoPago.PENDIENTE,
             guardadoEn = 3001L
         )
         val p1 = PagoEntity(
@@ -82,7 +82,7 @@ class PagoDaoTest {
             remitente = "Primero",
             monto = "10.00",
             textoCrudo = "t1",
-            estado = PagoEntity.ESTADO_PENDIENTE,
+            estado = EstadoPago.PENDIENTE,
             guardadoEn = 1001L
         )
         val p2 = PagoEntity(
@@ -92,7 +92,7 @@ class PagoDaoTest {
             remitente = null,
             monto = null,
             textoCrudo = "t2",
-            estado = PagoEntity.ESTADO_PENDIENTE,
+            estado = EstadoPago.PENDIENTE,
             guardadoEn = 2001L
         )
 
@@ -115,8 +115,13 @@ class PagoDaoTest {
 
         val publicado = dao.obtenerPorClave("clave-2")
         assertNotNull(publicado)
-        assertEquals(PagoEntity.ESTADO_PUBLICADO, publicado!!.estado)
+        assertEquals(EstadoPago.PUBLICADO, publicado!!.estado)
         assertEquals(42L, publicado.seqServidor)
         assertEquals(5000L, publicado.publicadoEn)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun estadoPagoRechazaValoresFueraDePendienteOPublicado() {
+        EstadoPago.desdeValor("invalido")
     }
 }

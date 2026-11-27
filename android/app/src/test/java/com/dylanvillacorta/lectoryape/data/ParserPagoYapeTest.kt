@@ -68,6 +68,30 @@ class ParserPagoYapeTest {
         )
         assertEquals("Rosa Díaz", conPuntoYSinEspacio.remitente)
         assertEquals("100.00", conPuntoYSinEspacio.monto)
+
+        val sinPuntoNiEspacio = parser.parsear(
+            title = "Yape!",
+            text = "Luis Peña te envió S/25.00",
+            bigText = null
+        )
+        assertEquals("Luis Peña", sinPuntoNiEspacio.remitente)
+        assertEquals("25.00", sinPuntoNiEspacio.monto)
+
+        val puntoFinal = parser.parsear(
+            title = "Yape!",
+            text = "Rosa Díaz te envió un pago por S/ 25.00.",
+            bigText = null
+        )
+        assertEquals("Rosa Díaz", puntoFinal.remitente)
+        assertEquals("25.00", puntoFinal.monto)
+
+        val negocioConDigitos = parser.parsear(
+            title = "Yape!",
+            text = "Bodega 24H te envió un yapeo por S/ 40.5",
+            bigText = null
+        )
+        assertEquals("Bodega 24H", negocioConDigitos.remitente)
+        assertEquals("40.50", negocioConDigitos.monto)
     }
 
     @Test
@@ -84,6 +108,18 @@ class ParserPagoYapeTest {
             conTildes.textoCrudo
         )
 
+        val soloBigText = parser.parsear(
+            title = "Yape!",
+            text = null,
+            bigText = "Ana Torres te envió S/ 1,250.5"
+        )
+        assertEquals("Ana Torres", soloBigText.remitente)
+        assertEquals("1250.50", soloBigText.monto)
+        assertEquals(
+            "Yape!\nAna Torres te envió S/ 1,250.5",
+            soloBigText.textoCrudo
+        )
+
         val conEne = parser.parsear(
             title = "Óscar Ñañez te envió S/ 12.00",
             text = null,
@@ -95,6 +131,15 @@ class ParserPagoYapeTest {
 
     @Test
     fun noReconoceTextosSinSolesOMontosInvalidosPeroPreservaTextoCrudo() {
+        val censurada = parser.parsear(
+            title = "Yape!",
+            text = "Contenido oculto",
+            bigText = null
+        )
+        assertNull(censurada.remitente)
+        assertNull(censurada.monto)
+        assertEquals("Yape!\nContenido oculto", censurada.textoCrudo)
+
         val sinSoles = parser.parsear(
             title = "Yape!",
             text = "Juan Perez te envió 25.00",
@@ -141,6 +186,34 @@ class ParserPagoYapeTest {
         assertNull(vacio.remitente)
         assertNull(vacio.monto)
         assertEquals("", vacio.textoCrudo)
+    }
+
+    @Test
+    fun toleraEntradasMuyLargasYCharSequenceDefectuosoSinTruncarTextoCrudo() {
+        val textoLargo = "Detalle extenso " + "A".repeat(12_000)
+        val muyLargo = parser.parsear(
+            title = "Yape!",
+            text = "Resumen corto",
+            bigText = textoLargo
+        )
+        assertNull(muyLargo.remitente)
+        assertNull(muyLargo.monto)
+        assertEquals("Yape!\nResumen corto\n$textoLargo", muyLargo.textoCrudo)
+
+        val charSequenceRoto = object : CharSequence {
+            override val length: Int = 4
+            override fun get(index: Int): Char = 'a'
+            override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = "aaaa"
+            override fun toString(): String = throw IllegalStateException("toString roto")
+        }
+        val conError = parser.parsear(
+            title = charSequenceRoto,
+            text = "Juan Pérez te envió S/ 10.00",
+            bigText = null
+        )
+        assertEquals("Juan Pérez", conError.remitente)
+        assertEquals("10.00", conError.monto)
+        assertEquals("Juan Pérez te envió S/ 10.00", conError.textoCrudo)
     }
 
     @Test

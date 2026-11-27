@@ -32,6 +32,17 @@ class IdempotenciaPagosTest {
         )
         assertEquals(64, clave2.length)
         assertTrue(clave2.all { it in '0'..'9' || it in 'a'..'f' })
+
+        // Vector 3 con caracteres no ASCII para verificar codificacion UTF-8 explicita sobre "dev-ñ|key-á|123"
+        val claveUtf8 = IdempotenciaPagos.calcularClave(
+            deviceId = "dev-ñ",
+            notifKey = "key-á",
+            postTime = 123L
+        )
+        assertEquals(
+            "0357dde95be694ac4b2b0abb18771ae3996d8d907b6eb8c5e4190a1a0c62bf59",
+            claveUtf8
+        )
     }
 
     @Test

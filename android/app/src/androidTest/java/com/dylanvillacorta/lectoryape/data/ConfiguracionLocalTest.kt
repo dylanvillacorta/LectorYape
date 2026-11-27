@@ -4,13 +4,27 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ConfiguracionLocalTest {
+
+    @Before
+    fun limpiarPreferencias() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences(ConfiguracionLocal.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+    }
 
     @Test
     fun deviceIdSeGeneraUnaSolaVezYNoSeRegenera() {
@@ -22,6 +36,28 @@ class ConfiguracionLocalTest {
         val config2 = ConfiguracionLocal(context)
         val id2 = config2.obtenerDeviceId()
         assertEquals(id1, id2)
+    }
+
+    @Test
+    fun deviceIdEsUnicoAnteLlamadasConcurrentes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val hilos = 12
+        val inicio = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(hilos)
+        try {
+            val futuros = (1..hilos).map {
+                pool.submit<String> {
+                    assertTrue(inicio.await(5, TimeUnit.SECONDS))
+                    ConfiguracionLocal(context).obtenerDeviceId()
+                }
+            }
+            inicio.countDown()
+            val ids = futuros.map { it.get(5, TimeUnit.SECONDS) }
+            assertEquals(1, ids.toSet().size)
+            assertNotNull(UUID.fromString(ids.first()))
+        } finally {
+            pool.shutdownNow()
+        }
     }
 
     @Test

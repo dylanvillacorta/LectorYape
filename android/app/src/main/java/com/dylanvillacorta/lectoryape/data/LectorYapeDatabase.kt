@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverters
 
 /**
  * Base de datos local Room de LectorYape.
@@ -14,6 +15,7 @@ import androidx.room.RoomDatabase
     version = 1,
     exportSchema = true
 )
+@TypeConverters(LectorYapeConverters::class)
 abstract class LectorYapeDatabase : RoomDatabase() {
 
     abstract fun pagoDao(): PagoDao

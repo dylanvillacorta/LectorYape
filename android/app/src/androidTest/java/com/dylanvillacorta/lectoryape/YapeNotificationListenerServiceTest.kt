@@ -11,6 +11,7 @@ import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.os.Parcel
 import android.os.ParcelFileDescriptor
 import android.os.Parcelable
@@ -21,18 +22,24 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
+import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.IdempotenciaPagos
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
+import com.dylanvillacorta.lectoryape.data.PagoDao
 import com.dylanvillacorta.lectoryape.data.PagoEntity
 import com.dylanvillacorta.lectoryape.listener.EncoladorPublicacion
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter
 import com.dylanvillacorta.lectoryape.listener.NotificationRecordExtractor
 import com.dylanvillacorta.lectoryape.listener.ProcesadorNotificacion
+import com.dylanvillacorta.lectoryape.listener.ProcesadorPagoRoom
+import com.dylanvillacorta.lectoryape.listener.ResultadoProcesamiento
 import com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -372,19 +379,175 @@ class YapeNotificationListenerServiceTest {
             assertEquals(sbn.postTime, pago.postTime)
             assertEquals("María Núñez", pago.remitente)
             assertEquals("1250.50", pago.monto)
-            assertEquals(PagoEntity.ESTADO_PENDIENTE, pago.estado)
+            assertEquals("Yape!\nMaría Núñez te envió un pago por S/ 1,250.5", pago.textoCrudo)
+            assertEquals(EstadoPago.PENDIENTE, pago.estado)
             assertEquals(listOf(claveEsperada), clavesEncoladas.toList())
 
             // Publicar dos veces con la misma key y postTime no debe crear dos filas.
             servicioActivo.onNotificationPosted(sbn)
             Thread.sleep(500)
-            val totalPendientes = runBlocking { dao.contarPorEstado(PagoEntity.ESTADO_PENDIENTE) }
+            val totalPendientes = runBlocking { dao.contarPorEstado(EstadoPago.PENDIENTE) }
             assertEquals(1, totalPendientes)
         } finally {
             YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
                 procesadorOriginal?.let { servicio.procesador = it }
                 encoladorOriginal?.let { servicio.encoladorPublicacion = it }
             }
+            limpiarNotificacionesShellSiQuedan(shellTag)
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun errorDeRoomDevuelveFallidoYNoCancelaNotificacion() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+
+        val shellTag = "yape-test-room-fail-${System.currentTimeMillis()}"
+        var procesadorOriginal: ProcesadorNotificacion? = null
+
+        try {
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El NotificationListenerService debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            val encoladorLlamado = AtomicBoolean(false)
+            val procesadoEnHiloPrincipal = AtomicBoolean(true)
+            val procesadorFallo = ProcesadorPagoRoom(
+                daoProvider = {
+                    object : PagoDao {
+                        override suspend fun insertarSiNoExiste(pago: PagoEntity): Long {
+                            procesadoEnHiloPrincipal.set(
+                                Thread.currentThread() == Looper.getMainLooper().thread
+                            )
+                            throw IllegalStateException("Error simulado de Room")
+                        }
+
+                        override suspend fun existePorClave(clave: String): Boolean = false
+                        override suspend fun obtenerPorClave(clave: String): PagoEntity? = null
+                        override suspend fun obtenerPorEstadoOrdenado(estado: EstadoPago): List<PagoEntity> = emptyList()
+                        override suspend fun marcarPublicado(clave: String, seqServidor: Long, publicadoEn: Long): Int = 0
+                        override suspend fun contarPorEstado(estado: EstadoPago): Int = 0
+                    }
+                },
+                configuracionProvider = { ConfiguracionLocal(targetContext) },
+                encoladorProvider = { EncoladorPublicacion { encoladorLlamado.set(true) } }
+            )
+
+            val intentado = AtomicBoolean(false)
+            procesadorOriginal = servicioActivo.procesador
+            servicioActivo.procesador = ProcesadorNotificacion { sbn ->
+                val res = procesadorFallo.procesar(sbn)
+                if (sbn.tag == shellTag) {
+                    intentado.set(true)
+                }
+                res
+            }
+
+            runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext 'Ana Torres te envio S/ 15.00' " +
+                    "-t 'Yape!' $shellTag 'Ana Torres te envio S/ 15.00' 2>&1"
+            )
+
+            assertTrue(
+                "El procesador debio intentar persistir la notificacion ($shellTag)",
+                esperarCondicion(timeoutMs = 10000) { intentado.get() }
+            )
+            Thread.sleep(400)
+
+            assertFalse("Room nunca debe ejecutarse en el hilo principal", procesadoEnHiloPrincipal.get())
+            assertFalse("No debe encolar publicacion si fallo Room", encoladorLlamado.get())
+            assertTrue(
+                "La notificacion ($shellTag) NO debe cancelarse si falla Room",
+                notificacionShellActiva(uiAutomation, shellTag)
+            )
+        } finally {
+            YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
+                procesadorOriginal?.let { servicio.procesador = it }
+            }
+            limpiarNotificacionesShellSiQuedan(shellTag)
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun onDestroyCancelaScopeSinCancelarNotificacionYRedDeSeguridadLaRecuperaAlReconectar() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+
+        val shellTag = "yape-test-destroy-${System.currentTimeMillis()}"
+
+        try {
+            db.clearAllTables()
+
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El servicio debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            val cancelacionesTrasDestroy = AtomicBoolean(false)
+            servicioActivo.cancelador = { _ -> cancelacionesTrasDestroy.set(true) }
+
+            // Simular destruccion del servicio: cancela serviceScope antes de que llegue otra notificacion.
+            instrumentation.runOnMainSync {
+                servicioActivo.onDestroy()
+            }
+
+            // Desconectar y publicar la notificacion mientras el servicio esta destruido/desconectado.
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext 'Carlos Ruiz te envio S/ 33.00' " +
+                    "-t 'Yape!' $shellTag 'Carlos Ruiz te envio S/ 33.00' 2>&1"
+            )
+            assertTrue(
+                "La notificacion ($shellTag) debe permanecer activa sin cancelar mientras el servicio no esta conectado",
+                esperarCondicion(timeoutMs = 5000) { notificacionShellActiva(uiAutomation, shellTag) }
+            )
+            assertFalse(cancelacionesTrasDestroy.get())
+
+            // Al reconectar, la red de seguridad de onListenerConnected la persiste y la cancela.
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El servicio debio reconectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+            assertTrue(
+                "La red de seguridad debio cancelar la notificacion ($shellTag) tras guardarla",
+                esperarCondicion(timeoutMs = 10000) { !notificacionShellActiva(uiAutomation, shellTag) }
+            )
+
+            val pendientes = runBlocking { db.pagoDao().obtenerPorEstadoOrdenado() }
+            assertEquals(1, pendientes.size)
+            assertEquals("Carlos Ruiz", pendientes.first().remitente)
+            assertEquals("33.00", pendientes.first().monto)
+        } finally {
             limpiarNotificacionesShellSiQuedan(shellTag)
             db.clearAllTables()
             runShellCommand(uiAutomation, "cmd notification disallow_listener $component")

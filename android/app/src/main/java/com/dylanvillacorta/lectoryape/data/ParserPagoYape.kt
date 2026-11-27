@@ -27,9 +27,9 @@ class ParserPagoYape(
         text: CharSequence?,
         bigText: CharSequence?
     ): PagoParseado {
-        val titulo = title?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        val texto = text?.toString()?.trim()?.takeIf { it.isNotEmpty() }
-        val textoLargo = bigText?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+        val titulo = safeTrimmed(title)
+        val texto = safeTrimmed(text)
+        val textoLargo = safeTrimmed(bigText)
 
         val textoCrudo = construirTextoCrudo(titulo, texto, textoLargo)
         val candidatos = listOfNotNull(textoLargo, texto, titulo, textoCrudo.takeIf { it.isNotBlank() }).distinct()
@@ -50,6 +50,16 @@ class ParserPagoYape(
             monto = null,
             textoCrudo = textoCrudo
         )
+    }
+
+    private fun safeTrimmed(value: CharSequence?): String? {
+        if (value == null) return null
+        val raw = try {
+            value.toString()
+        } catch (_: Exception) {
+            return null
+        }
+        return raw.trim().takeIf { it.isNotEmpty() }
     }
 
     private fun intentarParsearTexto(entrada: String): Pair<String, String>? {
@@ -75,6 +85,7 @@ class ParserPagoYape(
 
     private fun normalizarMonto(bruto: String): String? {
         val sinComas = bruto.replace(",", "").trim()
+        if (sinComas.isEmpty() || sinComas.length > MAX_DIGITOS_MONTO) return null
         val decimal = sinComas.toBigDecimalOrNull() ?: return null
         if (decimal <= BigDecimal.ZERO) return null
         return try {
@@ -85,16 +96,17 @@ class ParserPagoYape(
     }
 
     companion object {
+        private const val MAX_DIGITOS_MONTO = 32
         private val ESPACIOS_MULTIPLES = Regex("\\s+")
         private val PREFIJO_YAPE = Regex("^(?:¡?Yape!?)\\s+", RegexOption.IGNORE_CASE)
 
-        private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M} .'-]{0,80}?)"
-        private const val GRUPO_MONTO = "(?<monto>(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?)(?![\\d.,])"
+        private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M}\\p{N} .,'&-]{0,80}?)"
+        private const val GRUPO_MONTO = "(?<monto>(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?)(?!\\.\\d)(?![\\d,])"
         private const val MONEDA_SOLES = "[Ss]/\\.?\\s*"
 
         val PATRONES_POR_DEFECTO: List<Regex> = listOf(
             Regex(
-                "^(?:¡?Yape!?\\s+)?$GRUPO_REMITENTE\\s+te\\s+(?:envi[oó]|yape[oó])\\s+(?:un\\s+pago\\s+por\\s+)?$MONEDA_SOLES$GRUPO_MONTO(?:\\s*[.!])?$",
+                "^(?:¡?Yape!?\\s+)?$GRUPO_REMITENTE\\s+te\\s+(?:envi[oó]|yape[oó])\\s+(?:un\\s+(?:pago|yapeo)\\s+por\\s+)?$MONEDA_SOLES$GRUPO_MONTO(?:\\s*[.!])?$",
                 RegexOption.IGNORE_CASE
             ),
             Regex(

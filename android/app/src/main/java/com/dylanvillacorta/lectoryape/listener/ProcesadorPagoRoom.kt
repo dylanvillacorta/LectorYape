@@ -3,6 +3,7 @@ package com.dylanvillacorta.lectoryape.listener
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
+import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.IdempotenciaPagos
 import com.dylanvillacorta.lectoryape.data.PagoDao
 import com.dylanvillacorta.lectoryape.data.PagoEntity
@@ -62,7 +63,7 @@ internal class ProcesadorPagoRoom(
                 remitente = parseado.remitente,
                 monto = parseado.monto,
                 textoCrudo = parseado.textoCrudo,
-                estado = PagoEntity.ESTADO_PENDIENTE,
+                estado = EstadoPago.PENDIENTE,
                 guardadoEn = relojMs()
             )
 

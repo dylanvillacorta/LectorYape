@@ -28,21 +28,21 @@ interface PagoDao {
     suspend fun obtenerPorClave(clave: String): PagoEntity?
 
     @Query("SELECT * FROM pagos WHERE estado = :estado ORDER BY post_time ASC, guardado_en ASC")
-    suspend fun obtenerPorEstadoOrdenado(estado: String = PagoEntity.ESTADO_PENDIENTE): List<PagoEntity>
+    suspend fun obtenerPorEstadoOrdenado(estado: EstadoPago = EstadoPago.PENDIENTE): List<PagoEntity>
 
     @Query(
-        "UPDATE pagos SET estado = :nuevoEstado, publicado_en = :publicadoEn, seq_servidor = :seqServidor " +
+        "UPDATE pagos SET estado = '${PagoEntity.ESTADO_PUBLICADO}', " +
+            "publicado_en = :publicadoEn, seq_servidor = :seqServidor " +
             "WHERE clave = :clave"
     )
     suspend fun marcarPublicado(
         clave: String,
         seqServidor: Long,
-        publicadoEn: Long,
-        nuevoEstado: String = PagoEntity.ESTADO_PUBLICADO
+        publicadoEn: Long
     ): Int
 
     @Query("SELECT COUNT(*) FROM pagos WHERE estado = :estado")
-    suspend fun contarPorEstado(estado: String): Int
+    suspend fun contarPorEstado(estado: EstadoPago): Int
 
     /**
      * Inserta el pago con OnConflictStrategy.IGNORE y verifica explicitamente que la fila

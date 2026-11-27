@@ -4,6 +4,33 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import androidx.room.TypeConverter
+
+/**
+ * Estados validos de un pago persistido localmente en Room (ARQUITECTURA §3.5).
+ */
+enum class EstadoPago(val valor: String) {
+    PENDIENTE(PagoEntity.ESTADO_PENDIENTE),
+    PUBLICADO(PagoEntity.ESTADO_PUBLICADO);
+
+    companion object {
+        fun desdeValor(valor: String): EstadoPago {
+            return entries.firstOrNull { it.valor == valor }
+                ?: throw IllegalArgumentException("Estado de pago invalido en Room: $valor")
+        }
+    }
+}
+
+/**
+ * Convertidores Room para restringir la columna `estado` a los valores validos.
+ */
+class LectorYapeConverters {
+    @TypeConverter
+    fun fromEstadoPago(estado: EstadoPago): String = estado.valor
+
+    @TypeConverter
+    fun toEstadoPago(valor: String): EstadoPago = EstadoPago.desdeValor(valor)
+}
 
 /**
  * Entidad Room que representa un pago de Yape persistido localmente (ARQUITECTURA §3.5).
@@ -11,7 +38,8 @@ import androidx.room.PrimaryKey
 @Entity(
     tableName = "pagos",
     indices = [
-        Index(value = ["estado", "post_time"], name = "index_pagos_estado_post_time")
+        Index(value = ["estado", "post_time"], name = "index_pagos_estado_post_time"),
+        Index(value = ["post_time"], name = "index_pagos_post_time")
     ]
 )
 data class PagoEntity(
@@ -35,7 +63,7 @@ data class PagoEntity(
     val textoCrudo: String,
 
     @ColumnInfo(name = "estado")
-    val estado: String,
+    val estado: EstadoPago,
 
     @ColumnInfo(name = "guardado_en")
     val guardadoEn: Long,

@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "3e405db03d8a54f084e6b1d46f9c9206",
+    "identityHash": "9133fca05cd794a3d0a82c8502de7762",
     "entities": [
       {
         "tableName": "pagos",
@@ -81,13 +81,22 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_pagos_estado_post_time` ON `${TABLE_NAME}` (`estado`, `post_time`)"
+          },
+          {
+            "name": "index_pagos_post_time",
+            "unique": false,
+            "columnNames": [
+              "post_time"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pagos_post_time` ON `${TABLE_NAME}` (`post_time`)"
           }
         ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3e405db03d8a54f084e6b1d46f9c9206')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '9133fca05cd794a3d0a82c8502de7762')"
     ]
   }
 }

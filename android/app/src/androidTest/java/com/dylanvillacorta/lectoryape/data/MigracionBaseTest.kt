@@ -8,6 +8,7 @@ import java.io.IOException
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,10 +51,18 @@ class MigracionBaseTest {
             assertNotNull(pago)
             assertEquals("Ana", pago!!.remitente)
             assertEquals("15.00", pago.monto)
-            assertEquals(PagoEntity.ESTADO_PENDIENTE, pago.estado)
+            assertEquals(EstadoPago.PENDIENTE, pago.estado)
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    fun getInstanceDevuelveUnUnicoSingleton() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instancia1 = LectorYapeDatabase.getInstance(context)
+        val instancia2 = LectorYapeDatabase.getInstance(context.applicationContext)
+        assertSame(instancia1, instancia2)
     }
 
     companion object {
