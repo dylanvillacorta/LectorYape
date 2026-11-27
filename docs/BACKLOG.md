@@ -65,7 +65,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 ## Entrega
 
-- [ ] **B15 — CI y scripts de release.** `.github/workflows/docker.yml` (verificación Go, build QEMU y Buildx
+- [x] **B15 — CI y scripts de release.** `.github/workflows/docker.yml` (verificación Go, build QEMU y Buildx
   `linux/amd64` y `linux/arm64`, sin publicar en PRs, publicación en GHCR privado solo con tag `vX.Y.Z`, tags `X.Y.Z`,
   `X.Y`, `latest` y `<sha-corto>`), `.github/workflows/android.yml` (lint, test y build sin firmar),
   `deploy/docker-compose.yml` de producción (solo el servidor, sin puertos en host, secretos por entorno),

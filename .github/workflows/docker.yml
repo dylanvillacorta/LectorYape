@@ -1,0 +1,125 @@
+name: Servidor y Docker
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - main
+  push:
+    branches:
+      - develop
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  verify:
+    name: Verificar servidor Go
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18.6-alpine
+        env:
+          POSTGRES_USER: lectoryape
+          POSTGRES_PASSWORD: lectoryape_test_password
+          POSTGRES_DB: lectoryape
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+
+      - name: Verificar contratos generados
+        run: |
+          bash scripts/generate-contracts.sh
+          git diff --exit-code
+
+      - name: Verificar formato, vet, tests y build
+        working-directory: server
+        env:
+          DATABASE_URL: postgres://lectoryape:lectoryape_test_password@localhost:5432/lectoryape?sslmode=disable
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "${unformatted}" ]; then
+            echo "Archivos sin formato gofmt:"
+            echo "${unformatted}"
+            exit 1
+          fi
+          go vet ./...
+          go test ./...
+          go build ./...
+
+  docker:
+    name: Construir y publicar imagen Docker
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolver y validar versión
+        id: version
+        run: |
+          file_version="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            tag_version="${GITHUB_REF#refs/tags/v}"
+            if [ "${tag_version}" != "${file_version}" ]; then
+              echo "error: el tag v${tag_version} no coincide con VERSION (${file_version})" >&2
+              exit 1
+            fi
+            echo "version=${tag_version}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "version=${file_version}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Configurar QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Iniciar sesión en GHCR
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Metadatos de imagen
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/dylanvillacorta/lectoryape-server
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=sha,format=short
+
+      - name: Construir y publicar imagen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: server/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: ${{ startsWith(github.ref, 'refs/tags/v') }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
