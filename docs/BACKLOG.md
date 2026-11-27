@@ -30,7 +30,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 ## Servidor
 
-- [ ] **B05 — Persistencia de pagos.** Esquema ent de `pagos` y `pagos_secuencia`, migración goose generada con Atlas
+- [x] **B05 — Persistencia de pagos.** Esquema ent de `pagos` y `pagos_secuencia`, migración goose generada con Atlas
   (`scripts/db-migrate-diff.sh`), `POST /v1/pagos` con la inserción serializada de ARQUITECTURA §4.5,
   `GET /v1/pagos` con cursor, y las tres pruebas obligatorias de concurrencia y sin huecos, más pruebas de API con
   `httptest` bien y mal formadas. Dep.: B03.
