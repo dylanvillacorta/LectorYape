@@ -19,6 +19,38 @@ class KeepalivePolicyTest {
     }
 
     @Test
+    fun debeSolicitarRebindRespetaPermisoYEnfriamientoSinBucles() {
+        assertFalse(
+            KeepalivePolicy.debeSolicitarRebind(
+                permisoNotificacionesActivo = false,
+                ahoraElapsedMs = 10_000L,
+                ultimoRebindElapsedMs = -1L
+            )
+        )
+        assertTrue(
+            KeepalivePolicy.debeSolicitarRebind(
+                permisoNotificacionesActivo = true,
+                ahoraElapsedMs = 0L,
+                ultimoRebindElapsedMs = -1L
+            )
+        )
+        assertFalse(
+            KeepalivePolicy.debeSolicitarRebind(
+                permisoNotificacionesActivo = true,
+                ahoraElapsedMs = 15_000L,
+                ultimoRebindElapsedMs = 1_000L
+            )
+        )
+        assertTrue(
+            KeepalivePolicy.debeSolicitarRebind(
+                permisoNotificacionesActivo = true,
+                ahoraElapsedMs = 31_000L,
+                ultimoRebindElapsedMs = 1_000L
+            )
+        )
+    }
+
+    @Test
     fun debeSolicitarPermisoPostNotificacionesDesdeApi33SiFalta() {
         assertFalse(KeepalivePolicy.debeSolicitarPermisoPostNotificaciones(sdkInt = 32, permisoConcedido = false))
         assertTrue(KeepalivePolicy.debeSolicitarPermisoPostNotificaciones(sdkInt = 33, permisoConcedido = false))

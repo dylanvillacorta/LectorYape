@@ -1,9 +1,13 @@
 package com.dylanvillacorta.lectoryape.listener
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
@@ -15,6 +19,7 @@ import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +57,15 @@ class YapeNotificationListenerService : NotificationListenerService() {
 
     @Volatile
     internal var cancelador: (String) -> Unit = { key -> cancelNotification(key) }
+
+    @Volatile
+    internal var verificarPermisoRebind: () -> Boolean = { tieneAccesoANotificaciones() }
+
+    @Volatile
+    internal var ejecutorRebind: (ComponentName) -> Unit = { component -> requestRebind(component) }
+
+    @Volatile
+    internal var relojRebindElapsedMs: () -> Long = { SystemClock.elapsedRealtime() }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -102,11 +116,45 @@ class YapeNotificationListenerService : NotificationListenerService() {
     }
 
     private fun solicitarRebindSeguro() {
+        if (!verificarPermisoRebind()) {
+            Log.i(LOG_TAG, "onListenerDisconnected: sin permiso de notificaciones; no se solicita rebind")
+            return
+        }
+        val ahoraMs = relojRebindElapsedMs()
+        val ultimoMs = ultimoRebindElapsedMs.get()
+        if (ultimoMs >= 0L && (ahoraMs - ultimoMs) < REBIND_COOLDOWN_MS) {
+            Log.i(LOG_TAG, "onListenerDisconnected: requestRebind omitido por enfriamiento")
+            return
+        }
+        if (!ultimoRebindElapsedMs.compareAndSet(ultimoMs, ahoraMs)) {
+            return
+        }
         try {
-            requestRebind(ComponentName(this, YapeNotificationListenerService::class.java))
+            ejecutorRebind(ComponentName(this, YapeNotificationListenerService::class.java))
             Log.i(LOG_TAG, "onListenerDisconnected: requestRebind solicitado")
         } catch (ex: Exception) {
             Log.w(LOG_TAG, "onListenerDisconnected: error en requestRebind: ${ex.javaClass.simpleName}", ex)
+        }
+    }
+
+    private fun tieneAccesoANotificaciones(): Boolean {
+        val component = ComponentName(this, YapeNotificationListenerService::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val manager = getSystemService(NotificationManager::class.java)
+            if (manager != null) {
+                return manager.isNotificationListenerAccessGranted(component)
+            }
+        }
+        val enabledListeners = Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners"
+        )
+        if (enabledListeners.isNullOrBlank()) return false
+        val fullName = component.flattenToString()
+        val shortName = component.flattenToShortString()
+        return enabledListeners.split(':').any { entry ->
+            val trimmed = entry.trim()
+            trimmed == fullName || trimmed == shortName
         }
     }
 
@@ -243,7 +291,10 @@ class YapeNotificationListenerService : NotificationListenerService() {
     }
 
     companion object {
+        private const val REBIND_COOLDOWN_MS = 30_000L
+
         private val conectado = AtomicBoolean(false)
+        private val ultimoRebindElapsedMs = AtomicLong(-1L)
 
         @Volatile
         private var instanciaActiva: WeakReference<YapeNotificationListenerService>? = null
@@ -251,6 +302,10 @@ class YapeNotificationListenerService : NotificationListenerService() {
         internal fun estaConectado(): Boolean = conectado.get()
 
         internal fun obtenerInstanciaActiva(): YapeNotificationListenerService? = instanciaActiva?.get()
+
+        internal fun reiniciarEnfriamientoRebindParaPruebas() {
+            ultimoRebindElapsedMs.set(-1L)
+        }
     }
 }
 

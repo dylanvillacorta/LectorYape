@@ -9,19 +9,30 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.ParcelFileDescriptor
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.dylanvillacorta.lectoryape.R
+import com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.FixMethodOrder
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.junit.runners.MethodSorters
 
+@FixMethodOrder(MethodSorters.NAME_ASCENDING)
 @RunWith(AndroidJUnit4::class)
 class KeepaliveServiceTest {
 
     @Test
-    fun servicioDeclaraForegroundServiceTypeSpecialUse() {
+    fun t03_servicioDeclaraForegroundServiceTypeSpecialUse() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val component = ComponentName(context, KeepaliveService::class.java)
         val pm = context.packageManager
@@ -37,10 +48,17 @@ class KeepaliveServiceTest {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
             serviceInfo.foregroundServiceType
         )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val property = pm.getProperty("android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE", component)
+            assertEquals(
+                context.getString(R.string.keepalive_special_use_subtype),
+                property.string
+            )
+        }
     }
 
     @Test
-    fun receptorBootCompletedDeclaradoParaActionBootCompleted() {
+    fun t04_receptorBootCompletedDeclaradoParaActionBootCompleted() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_BOOT_COMPLETED).setPackage(context.packageName)
@@ -59,7 +77,7 @@ class KeepaliveServiceTest {
     }
 
     @Test
-    fun manifiestoDeclaraPermisosRequeridos() {
+    fun t05_manifiestoDeclaraPermisosRequeridos() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val pm = context.packageManager
         val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -82,38 +100,210 @@ class KeepaliveServiceTest {
     }
 
     @Test
-    fun servicioArrancaEnPrimerPlanoYMuestraNotificacionFijaDeBajaImportancia() {
+    fun t01_servicioSigueEnPrimerPlanoSinFalloCuandoPostNotificationsEstaDenegado() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        // No se usa pm revoke porque Android mata el proceso de la app en ejecucion al revocarlo;
+        // en instalacion limpia de API 33 POST_NOTIFICATIONS inicia denegado por defecto.
+        try {
+            detenerKeepaliveYEsperar(context)
+            KeepaliveService.iniciar(context)
+            assertTrue(
+                "KeepaliveService debe seguir arrancando aunque POST_NOTIFICATIONS este denegado",
+                esperarCondicion(5_000L) { KeepaliveService.estaCorriendo() }
+            )
+        } finally {
+            detenerKeepaliveYEsperar(context)
+        }
+    }
+
+    @Test
+    fun t02_servicioArrancaEnPrimerPlanoYMuestraNotificacionFijaDeBajaImportancia() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = ApplicationProvider.getApplicationContext<Context>()
         val notificationManager = context.getSystemService(NotificationManager::class.java)!!
-
-        KeepaliveService.iniciar(context)
-
-        val deadline = System.currentTimeMillis() + 5_000L
-        var activeNotif: Notification? = null
-        while (System.currentTimeMillis() < deadline) {
-            if (KeepaliveService.estaCorriendo()) {
-                val found = notificationManager.activeNotifications.firstOrNull {
-                    it.id == KeepaliveService.NOTIFICATION_ID
-                }
-                if (found != null) {
-                    activeNotif = found.notification
-                    break
-                }
-            }
-            Thread.sleep(100)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runShellCommand(
+                instrumentation,
+                "pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}"
+            )
         }
 
-        assertTrue("KeepaliveService debe estar corriendo", KeepaliveService.estaCorriendo())
-        assertNotNull("Debe existir la notificacion fija de KeepaliveService", activeNotif)
-        assertTrue(
-            "La notificacion debe ser ongoing",
-            (activeNotif!!.flags and Notification.FLAG_ONGOING_EVENT) != 0
-        )
+        try {
+            KeepaliveService.iniciar(context)
 
-        val channel = notificationManager.getNotificationChannel(KeepaliveService.CHANNEL_ID)
-        assertNotNull("Debe existir el canal del servicio", channel)
-        assertEquals(NotificationManager.IMPORTANCE_LOW, channel!!.importance)
+            val deadline = System.currentTimeMillis() + 5_000L
+            var activeNotif: Notification? = null
+            while (System.currentTimeMillis() < deadline) {
+                if (KeepaliveService.estaCorriendo()) {
+                    val found = notificationManager.activeNotifications.firstOrNull {
+                        it.id == KeepaliveService.NOTIFICATION_ID
+                    }
+                    if (found != null) {
+                        activeNotif = found.notification
+                        break
+                    }
+                }
+                Thread.sleep(100)
+            }
 
+            assertTrue("KeepaliveService debe estar corriendo", KeepaliveService.estaCorriendo())
+            assertNotNull("Debe existir la notificacion fija de KeepaliveService", activeNotif)
+            assertTrue(
+                "La notificacion debe ser ongoing",
+                (activeNotif!!.flags and Notification.FLAG_ONGOING_EVENT) != 0
+            )
+
+            val channel = notificationManager.getNotificationChannel(KeepaliveService.CHANNEL_ID)
+            assertNotNull("Debe existir el canal del servicio", channel)
+            assertEquals(NotificationManager.IMPORTANCE_LOW, channel!!.importance)
+        } finally {
+            detenerKeepaliveYEsperar(context)
+        }
+    }
+
+    @Test
+    fun t06_servicioEsIdempotenteAnteArranquesRepetidosYNoExponeBinder() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val notificationManager = context.getSystemService(NotificationManager::class.java)!!
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runShellCommand(
+                instrumentation,
+                "pm grant ${context.packageName} ${Manifest.permission.POST_NOTIFICATIONS}"
+            )
+        }
+
+        try {
+            repeat(3) {
+                KeepaliveService.iniciar(context)
+            }
+            assertTrue(
+                "KeepaliveService debe estar corriendo tras arranques repetidos",
+                esperarCondicion(5_000L) {
+                    KeepaliveService.estaCorriendo() &&
+                        notificationManager.activeNotifications.count {
+                            it.id == KeepaliveService.NOTIFICATION_ID
+                        } == 1
+                }
+            )
+            val cantidad = notificationManager.activeNotifications.count {
+                it.id == KeepaliveService.NOTIFICATION_ID
+            }
+            assertEquals(1, cantidad)
+            assertNull(KeepaliveService().onBind(null))
+        } finally {
+            detenerKeepaliveYEsperar(context)
+        }
+    }
+
+    @Test
+    fun t07_bootCompletedReceiverIniciaServicioSoloConActionBootCompleted() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val receiver = BootCompletedReceiver()
+
+        try {
+            detenerKeepaliveYEsperar(context)
+
+            receiver.onReceive(context, Intent("com.dylanvillacorta.lectoryape.OTRA_ACCION"))
+            Thread.sleep(400)
+            assertFalse(
+                "No debe iniciar KeepaliveService con una accion distinta a BOOT_COMPLETED",
+                KeepaliveService.estaCorriendo()
+            )
+
+            receiver.onReceive(context, Intent(Intent.ACTION_BOOT_COMPLETED))
+            assertTrue(
+                "BootCompletedReceiver debe iniciar KeepaliveService con ACTION_BOOT_COMPLETED",
+                esperarCondicion(5_000L) { KeepaliveService.estaCorriendo() }
+            )
+        } finally {
+            detenerKeepaliveYEsperar(context)
+        }
+    }
+
+    @Test
+    fun t08_onListenerDisconnectedSolicitaRebindSoloConPermisoYSinBucles() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+
+        var service: YapeNotificationListenerService? = null
+        var origPermiso: (() -> Boolean)? = null
+        var origEjecutor: ((ComponentName) -> Unit)? = null
+        var origReloj: (() -> Long)? = null
+
+        try {
+            runShellCommand(instrumentation, "cmd notification disallow_listener $component")
+            esperarCondicion(5_000L) { !YapeNotificationListenerService.estaConectado() }
+
+            runShellCommand(instrumentation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El listener debe conectarse para probar onListenerDisconnected",
+                esperarCondicion(10_000L) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val activeService = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            service = activeService
+            origPermiso = activeService.verificarPermisoRebind
+            origEjecutor = activeService.ejecutorRebind
+            origReloj = activeService.relojRebindElapsedMs
+
+            val rebinds = AtomicInteger(0)
+            val ahora = AtomicLong(1_000L)
+            var permiso = false
+
+            YapeNotificationListenerService.reiniciarEnfriamientoRebindParaPruebas()
+            activeService.verificarPermisoRebind = { permiso }
+            activeService.ejecutorRebind = { rebinds.incrementAndGet() }
+            activeService.relojRebindElapsedMs = { ahora.get() }
+
+            // Sin permiso: no solicita rebind.
+            instrumentation.runOnMainSync { activeService.onListenerDisconnected() }
+            assertEquals(0, rebinds.get())
+
+            // Con permiso: solicita rebind una vez.
+            permiso = true
+            instrumentation.runOnMainSync { activeService.onListenerDisconnected() }
+            assertEquals(1, rebinds.get())
+
+            // Dentro de la ventana de enfriamiento: evita bucle de rebind.
+            ahora.set(5_000L)
+            instrumentation.runOnMainSync { activeService.onListenerDisconnected() }
+            assertEquals(1, rebinds.get())
+
+            // Superado el enfriamiento: vuelve a permitir rebind.
+            ahora.set(35_000L)
+            instrumentation.runOnMainSync { activeService.onListenerDisconnected() }
+            assertEquals(2, rebinds.get())
+        } finally {
+            service?.let { activeService ->
+                origPermiso?.let { activeService.verificarPermisoRebind = it }
+                origEjecutor?.let { activeService.ejecutorRebind = it }
+                origReloj?.let { activeService.relojRebindElapsedMs = it }
+            }
+            YapeNotificationListenerService.reiniciarEnfriamientoRebindParaPruebas()
+            uiAutomation.executeShellCommand("cmd notification disallow_listener $component").close()
+            esperarCondicion(5_000L) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    private fun detenerKeepaliveYEsperar(context: Context) {
         context.stopService(Intent(context, KeepaliveService::class.java))
+        esperarCondicion(5_000L) { !KeepaliveService.estaCorriendo() }
+    }
+
+    private fun esperarCondicion(timeoutMs: Long, condicion: () -> Boolean): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            if (condicion()) return true
+            Thread.sleep(100)
+        }
+        return condicion()
+    }
+
+    private fun runShellCommand(instrumentation: android.app.Instrumentation, command: String): String {
+        val pfd = instrumentation.uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(pfd).bufferedReader().use { it.readText() }
     }
 }

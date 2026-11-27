@@ -19,6 +19,21 @@ internal object KeepalivePolicy {
         permisoNotificacionesActivo
 
     /**
+     * Indica si se debe invocar `requestRebind` respetando el permiso activo y una ventana de
+     * enfriamiento para evitar bucles de rebind ante desconexiones o arranques repetidos.
+     */
+    fun debeSolicitarRebind(
+        permisoNotificacionesActivo: Boolean,
+        ahoraElapsedMs: Long,
+        ultimoRebindElapsedMs: Long,
+        cooldownMs: Long = REBIND_COOLDOWN_MS
+    ): Boolean {
+        if (!permisoNotificacionesActivo) return false
+        if (ultimoRebindElapsedMs < 0L) return true
+        return (ahoraElapsedMs - ultimoRebindElapsedMs) >= cooldownMs
+    }
+
+    /**
      * Indica si la app debe solicitar el permiso en tiempo de ejecucion `POST_NOTIFICATIONS`.
      * Aplica unicamente desde Android 13 (API 33) cuando el permiso aun no fue concedido.
      */
@@ -68,6 +83,7 @@ internal object KeepalivePolicy {
         return resolvedClass == serviceClassName
     }
 
+    const val REBIND_COOLDOWN_MS = 30_000L
     private const val API_LEVEL_TIRAMISU = 33
     private const val API_LEVEL_UPSIDE_DOWN_CAKE = 34
 }

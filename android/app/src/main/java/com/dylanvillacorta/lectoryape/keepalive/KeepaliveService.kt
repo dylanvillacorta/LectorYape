@@ -12,11 +12,13 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.util.Log
 import com.dylanvillacorta.lectoryape.R
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Servicio en primer plano encargado de mantener vivo el proceso de LectorYape frente a
@@ -29,21 +31,25 @@ class KeepaliveService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        corriendo.set(true)
         asegurarCanalNotificacion(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        corriendo.set(true)
+        asegurarCanalNotificacion(this)
         val notification = construirNotificacion(this)
         iniciarEnPrimerPlano(notification)
+        corriendo.set(true)
 
         val permisoActivo = tieneAccesoANotificaciones(this)
-        if (KeepalivePolicy.debeSolicitarRebindAlArrancar(permisoActivo)) {
+        val ahoraMs = SystemClock.elapsedRealtime()
+        val ultimoRebindMs = ultimoRebindElapsedMs.get()
+        if (KeepalivePolicy.debeSolicitarRebind(permisoActivo, ahoraMs, ultimoRebindMs) &&
+            ultimoRebindElapsedMs.compareAndSet(ultimoRebindMs, ahoraMs)
+        ) {
             solicitarRebindListener(this)
         }
 
-        // B12: iniciar aqui el bucle de latido cada 5 minutos (POST /v1/latidos desde sync).
+        // B12: punto de enganche para el bucle de latido cada 5 minutos (POST /v1/latidos desde sync).
         iniciarBucleLatidoSiCorresponde()
 
         return START_STICKY
@@ -53,6 +59,7 @@ class KeepaliveService : Service() {
 
     override fun onDestroy() {
         corriendo.set(false)
+        // TODO(B12): cancelar aqui el Job/CoroutineScope del bucle de latido periodico.
         super.onDestroy()
     }
 
@@ -71,11 +78,15 @@ class KeepaliveService : Service() {
     }
 
     /**
-     * Punto de extension reservado para B12 (bucle de latido cada 5 minutos hacia el servidor).
-     * Se mantiene sin implementacion en B09.
+     * Punto de enganche reservado para B12 (bucle de latido cada 5 minutos hacia `POST /v1/latidos`
+     * usando el paquete `sync`).
+     *
+     * Debe ser idempotente frente a multiples invocaciones de [onStartCommand] mientras el servicio
+     * sigue activo, y su ejecucion debe cancelarse en [onDestroy]. Se mantiene vacio en B09.
      */
     private fun iniciarBucleLatidoSiCorresponde() {
-        // TODO(B12): lanzar corrutina periodica de 5 minutos para POST /v1/latidos usando sync.
+        // TODO(B12): iniciar (si no hay uno activo) el bucle periodico de 5 minutos en sync
+        // para enviar device_id, version_app, pendientes y permiso_notificaciones.
     }
 
     companion object {
@@ -89,6 +100,7 @@ class KeepaliveService : Service() {
         private const val ENABLED_NOTIFICATION_LISTENERS_KEY = "enabled_notification_listeners"
 
         private val corriendo = AtomicBoolean(false)
+        private val ultimoRebindElapsedMs = AtomicLong(-1L)
 
         fun estaCorriendo(): Boolean = corriendo.get()
 
@@ -106,7 +118,7 @@ class KeepaliveService : Service() {
          * Arranca el servicio en primer plano usando `startForegroundService`.
          */
         fun iniciar(context: Context) {
-            val appContext = context.applicationContext
+            val appContext = context.applicationContext ?: context
             val intent = Intent(appContext, KeepaliveService::class.java)
             try {
                 appContext.startForegroundService(intent)

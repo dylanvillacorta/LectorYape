@@ -61,6 +61,19 @@ class ConfigActivity : Activity() {
         actualizarEstadoExencionBateria()
     }
 
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_CODE_POST_NOTIFICATIONS &&
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        ) {
+            KeepaliveService.iniciar(this)
+        }
+    }
+
     private fun solicitarPermisoPostNotificacionesSiFalta() {
         val concedido = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -77,6 +90,8 @@ class ConfigActivity : Activity() {
         }
     }
 
+    // App de uso interno con instalacion directa del APK (fuera de Play Store): requiere
+    // solicitar exencion de optimizaciones de bateria para mantener activo el listener ante Doze.
     @SuppressLint("BatteryLife")
     private fun solicitarExencionBateria() {
         val requestIntent = Intent(
@@ -86,7 +101,16 @@ class ConfigActivity : Activity() {
         try {
             startActivity(requestIntent)
         } catch (_: ActivityNotFoundException) {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+            }
         }
     }
 
