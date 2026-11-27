@@ -322,16 +322,15 @@ Estructura del monorepo: `android/` (Gradle, Kotlin), `server/` (módulo Go), `c
 
 ## 5. Fuentes de verdad
 
-Ninguno de estos archivos existe todavía. Crearlos es el primer ítem del backlog; hasta entonces, el plan inicial
-`Lector de notificaciones de pagos de Yape (Android).md` hace de especificación y se mueve a `docs/ARQUITECTURA.md`.
-
 - [contracts/openapi/openapi.yaml](contracts/openapi/openapi.yaml): contrato de la API (API First). Define endpoints
-  de pagos, latido y salud, autenticación Bearer, esquemas de petición y respuesta y formato uniforme de errores. Todo
-  cambio de la API empieza por aquí; el código del servidor se genera desde este archivo y el cliente Android se ajusta
-  a él.
+  de pagos, latido, estado y salud, autenticación Bearer con dos tokens, esquemas de petición y respuesta y formato
+  uniforme de errores. Todo cambio de la API empieza por aquí; el código del servidor se genera desde este archivo y el
+  cliente Android se ajusta a él. Aún no existe: es el ítem B02 del backlog y se escribe a partir de
+  `docs/ARQUITECTURA.md` §4.
 - [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md): funcionamiento de la app (lectura, persistencia, limpieza de
-  notificaciones, clave de idempotencia, publicador, latido, supervivencia del servicio) y del servidor (capas, tabla de
-  pagos, seguridad del envío).
+  notificaciones, clave de idempotencia, publicador, latido, supervivencia del servicio, interfaz) y del servidor (capas,
+  endpoints, modelo de datos, secuencia sin saltos, estado, consumo desde el sistema de ventas, seguridad). Sustituye al
+  plan inicial `Lector de notificaciones de pagos de Yape (Android).md`.
 - [docs/DEPENDENCIAS.md](docs/DEPENDENCIAS.md): dependencias aprobadas de Android y del servidor, con versión y motivo.
 - [docs/BACKLOG.md](docs/BACKLOG.md): backlog planificado del sprint, dependencias y paralelismo.
 

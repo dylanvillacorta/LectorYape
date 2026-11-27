@@ -1,0 +1,77 @@
+# Backlog — LectorYape v0.1.0
+
+Backlog planificado del primer release. Al completarse todos los ítems se prepara `release/v0.1.0` sin preguntar
+([AGENTS.md](../AGENTS.md) §3). Cada ítem se marca `[x]` en la misma rama que lo implementa. Especificación:
+[ARQUITECTURA.md](ARQUITECTURA.md).
+
+Leyenda: **Dep.** = ítems que deben estar integrados antes; **Par.** = puede ir en paralelo con. Máximo 3 worktrees
+activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
+
+## Fundaciones
+
+- [x] **B00 — AGENTS.md.** Reglas de agentes del repositorio.
+- [x] **B01 — Documentación de planificación.** `docs/ARQUITECTURA.md`, `docs/DEPENDENCIAS.md`, este backlog y
+  `CLAUDE.md`.
+- [ ] **B02 — Contrato OpenAPI.** `contracts/openapi/openapi.yaml` (OpenAPI 3.0.3) con `GET /health`,
+  `POST /v1/pagos`, `POST /v1/latidos`, `GET /v1/pagos` y `GET /v1/estado` según ARQUITECTURA §4; esquemas de
+  petición y respuesta, `securitySchemes` para los dos tokens, errores RFC 7807, `operationId` y tags en cada
+  operación. Dep.: B01.
+- [ ] **B03 — Scaffolding del servidor.** `server/go.mod` (Go 1.26.0), dependencias aprobadas, `oapi-codegen.yaml`,
+  `scripts/generate-contracts.sh`, código generado, `cmd/server`, `internal/shared` (config con validación de
+  variables, database con `WithTx`, middleware de auth por token y de validación OpenAPI, migrate con goose embebido,
+  response RFC 7807), `GET /health` funcionando, prueba de contrato, `server/Dockerfile` (no-root, healthcheck),
+  `deploy/compose.dev.yml` (backend 30620, Postgres 30621), `scripts/run-compose-dev.sh` y `scripts/verify-docker.sh`.
+  Dep.: B02. Par.: B04.
+- [ ] **B04 — Scaffolding Android.** Proyecto Gradle en `android/` (wrapper, `libs.versions.toml` con versiones
+  exactas, JDK 21), `applicationId` `com.dylanvillacorta.lectoryape` (debug `.debug`), `minSdk 26`, archivo `VERSION`
+  en la raíz leído por Gradle (`versionName`, `versionCode = X*10000 + Y*100 + Z`), firma de release por variables de
+  entorno, Gradle Managed Device `api33`, paquetes vacíos de ARQUITECTURA §3.2, actividad de configuración mínima y
+  `docs/DEPENDENCIAS.md` completado con las versiones. Dep.: B01. Par.: B03.
+
+## Servidor
+
+- [ ] **B05 — Persistencia de pagos.** Esquema ent de `pagos` y `pagos_secuencia`, migración goose generada con Atlas
+  (`scripts/db-migrate-diff.sh`), `POST /v1/pagos` con la inserción serializada de ARQUITECTURA §4.5,
+  `GET /v1/pagos` con cursor, y las tres pruebas obligatorias de concurrencia y sin huecos, más pruebas de API con
+  `httptest` bien y mal formadas. Dep.: B03.
+- [ ] **B06 — Latidos y estado.** Esquema `dispositivos`, `POST /v1/latidos` (upsert), `GET /v1/estado` con
+  `en_linea`, `ultimo_seq` y umbral configurable, separación de tokens (`403` cruzado) y pruebas de API. Dep.: B05
+  (comparten migraciones).
+
+## App Android
+
+- [ ] **B07 — Etapa 1: demo de lectura.** `NotificationListenerService` que registra en Logcat todo lo que llega del
+  paquete de Yape (configurable) y, en debug, de `com.android.shell`: paquete, `key`, `id`, `postTime`, título, texto,
+  `EXTRA_BIG_TEXT` y todos los `extras`. Script o comando para simular pagos en el emulador. **Validación manual del
+  usuario en el equipo real** (ARQUITECTURA §7): pago real con pantalla bloqueada y registro del paquete y formato.
+  Dep.: B04.
+- [ ] **B08 — Etapa 2: demo de limpieza.** `getActiveNotifications()` y `cancelNotification(key)` solo para las de
+  Yape ya procesadas; nunca `cancelAllNotifications()`; no tocar otras apps. Prueba instrumentada en el emulador.
+  Dep.: B07.
+- [ ] **B09 — Mantener vivo el servicio.** Servicio en primer plano con notificación fija, `requestRebind`,
+  `BOOT_COMPLETED`, solicitud de exención de batería. Dep.: B07. Par.: B08 solo si no comparten
+  `AndroidManifest.xml` (lo comparten: en secuencia).
+- [ ] **B10 — Etapa 3: persistencia local.** Room con la tabla de ARQUITECTURA §3.5, clave de idempotencia §3.4,
+  flujo guardar → confirmar → cancelar, red de seguridad en `onListenerConnected`, esquema exportado y prueba de
+  migración base, y parser de remitente y monto con pruebas unitarias. Dep.: B08.
+- [ ] **B11 — Etapa 4: publicador.** Cliente `net` según el contrato, WorkManager con red y backoff, marcado
+  `publicado` solo con `201`/`200`, manejo de `4xx`. Pruebas unitarias del cliente y del worker. Dep.: B10 y B05.
+- [ ] **B12 — Latido desde la app.** Bucle de 5 minutos en el servicio en primer plano con `POST /v1/latidos`.
+  Dep.: B09, B11 y B06.
+- [ ] **B13 — Interfaz.** Pantalla de configuración (URL, token cifrado con Keystore, «Probar conexión», estado de
+  permisos) y visor de eventos con `RecyclerView` desde Room. Dep.: B10. Par.: B11 si no comparten archivos.
+- [ ] **B14 — Limpieza local diaria.** WorkManager periódico que borra `publicado` con más de 1 día; nunca
+  `pendiente`. Dep.: B11.
+
+## Entrega
+
+- [ ] **B15 — CI y scripts de release.** `.github/workflows/docker.yml` (verificación Go, build QEMU y Buildx
+  `linux/amd64` y `linux/arm64`, sin publicar en PRs, publicación en GHCR privado solo con tag `vX.Y.Z`, tags `X.Y.Z`,
+  `X.Y`, `latest` y `<sha-corto>`), `.github/workflows/android.yml` (lint, test y build sin firmar),
+  `deploy/docker-compose.yml` de producción (solo el servidor, sin puertos en host, secretos por entorno),
+  `scripts/bump-compose-tag.sh` y `scripts/pg-dump.sh`. Dep.: B03 y B04.
+- [ ] **B16 — Prueba de resistencia.** `scripts/emulator-check.sh`: crea y arranca el AVD `lectoryape-api33`, instala
+  el APK, simula ráfagas de pagos, prueba reinicio, Doze y falta de red sin pérdidas ni duplicados, y mide el TOTAL PSS
+  en reposo (50 MB o menos). Dep.: B12, B13 y B14.
+
+Al completar B16: preparar `release/v0.1.0` (AGENTS.md §3 y §8) y presentar la Puerta de producción (G1).
