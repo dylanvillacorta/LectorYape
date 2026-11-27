@@ -8,6 +8,7 @@ import com.dylanvillacorta.lectoryape.net.ResultadoLatido
 import com.dylanvillacorta.lectoryape.net.ResultadoSalud
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -204,5 +205,67 @@ class PublicadorPagosTest {
         assertEquals(ResultadoCicloPublicacion.SinConfiguracion, sinUrl.publicarPendientes())
         assertEquals(ResultadoCicloPublicacion.SinConfiguracion, sinToken.publicarPendientes())
         assertTrue(cliente.enviados.isEmpty())
+    }
+
+    @Test
+    fun error403Y429SeClasificanCorrectamente() = runTest {
+        val repo403 = FakeRepositorio(listOf(pago("c1", 1000L), pago("c2", 2000L)))
+        val cliente403 = FakeCliente { p ->
+            if (p.clave == "c1") {
+                ResultadoEnvioPago.ErrorPermanente(codigoHttp = 403, detail = "Sin permisos")
+            } else {
+                ResultadoEnvioPago.Exito(seq = 20L, duplicado = false)
+            }
+        }
+        val res403 = PublicadorPagos(repo403, FakeConfig(), cliente403) { 9000L }.publicarPendientes()
+        assertEquals(ResultadoCicloPublicacion.Completado(publicados = 1, erroresPermanentes = 1), res403)
+        assertNull(repo403.publicados["c1"])
+        assertEquals(20L to 9000L, repo403.publicados["c2"])
+
+        val repo429 = FakeRepositorio(listOf(pago("c1", 1000L), pago("c2", 2000L)))
+        val cliente429 = FakeCliente {
+            ResultadoEnvioPago.ErrorTransitorio(motivo = "Too Many Requests", codigoHttp = 429)
+        }
+        val res429 = PublicadorPagos(repo429, FakeConfig(), cliente429) { 9000L }.publicarPendientes()
+        assertEquals(ResultadoCicloPublicacion.Reintentar("Too Many Requests"), res429)
+        assertTrue(repo429.publicados.isEmpty())
+        assertEquals(listOf("c1"), cliente429.enviados.map { it.clave })
+    }
+
+    @Test
+    fun reintentoConservaMismaClaveYEnviaPagadoEnIsoLimaYOmiteCamposBlancos() = runTest {
+        val repo = FakeRepositorio(
+            listOf(
+                PagoPendiente(
+                    clave = "a".repeat(64),
+                    notifKey = "0|yape|1",
+                    postTime = 1732633500000L,
+                    remitente = "   ",
+                    monto = "",
+                    textoCrudo = "Yape! Pago recibido"
+                )
+            )
+        )
+        var intento = 0
+        val cliente = FakeCliente {
+            intento++
+            if (intento == 1) {
+                ResultadoEnvioPago.ErrorTransitorio(motivo = "Timeout", codigoHttp = null)
+            } else {
+                ResultadoEnvioPago.Exito(seq = 99L, duplicado = false)
+            }
+        }
+        val publicador = PublicadorPagos(repo, FakeConfig(), cliente) { 12000L }
+
+        val primerCiclo = publicador.publicarPendientes()
+        val segundoCiclo = publicador.publicarPendientes()
+
+        assertEquals(ResultadoCicloPublicacion.Reintentar("Timeout"), primerCiclo)
+        assertEquals(ResultadoCicloPublicacion.Completado(publicados = 1, erroresPermanentes = 0), segundoCiclo)
+        assertEquals(2, cliente.enviados.size)
+        assertEquals(cliente.enviados[0].clave, cliente.enviados[1].clave)
+        assertEquals("2024-11-26T10:05:00-05:00", cliente.enviados[0].pagadoEn)
+        assertNull(cliente.enviados[0].remitente)
+        assertNull(cliente.enviados[0].monto)
     }
 }

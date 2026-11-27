@@ -97,8 +97,8 @@ class PublicadorPagos(
                 notifKey = pago.notifKey,
                 postTime = pago.postTime,
                 pagadoEn = FormateadorFechaIso.aIso8601Lima(pago.postTime),
-                remitente = pago.remitente,
-                monto = pago.monto,
+                remitente = pago.remitente?.takeIf { it.isNotBlank() },
+                monto = pago.monto?.takeIf { it.isNotBlank() },
                 textoCrudo = pago.textoCrudo
             )
 

@@ -22,6 +22,14 @@ object ValidacionUrlServidor {
         if (!esquemaValido || parsed.host.isBlank()) {
             return null
         }
+        if (
+            parsed.encodedQuery != null ||
+            parsed.encodedFragment != null ||
+            parsed.username.isNotEmpty() ||
+            parsed.password.isNotEmpty()
+        ) {
+            return null
+        }
         return parsed
     }
 }

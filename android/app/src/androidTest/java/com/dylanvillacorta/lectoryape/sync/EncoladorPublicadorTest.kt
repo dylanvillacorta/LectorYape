@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.BackoffPolicy
 import androidx.work.NetworkType
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import org.junit.Assert.assertEquals
@@ -24,19 +25,23 @@ class EncoladorPublicadorTest {
 
         assertEquals(NetworkType.CONNECTED, spec.constraints.requiredNetworkType)
         assertEquals(BackoffPolicy.EXPONENTIAL, spec.backoffPolicy)
+        assertEquals(30_000L, spec.backoffDelayDuration)
     }
 
     @Test
     fun encolarRegistraTrabajoUnicoEnWorkManager() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork(EncoladorPublicador.NOMBRE_TRABAJO_UNICO).result.get()
+
+        EncoladorPublicador.encolar(context)
         EncoladorPublicador.encolar(context)
 
-        val infos = WorkManager.getInstance(context)
-            .getWorkInfosForUniqueWork(EncoladorPublicador.NOMBRE_TRABAJO_UNICO)
-            .get()
+        val infos = wm.getWorkInfosForUniqueWork(EncoladorPublicador.NOMBRE_TRABAJO_UNICO).get()
 
         assertTrue(infos.isNotEmpty())
-        WorkManager.getInstance(context).cancelUniqueWork(EncoladorPublicador.NOMBRE_TRABAJO_UNICO)
+        assertTrue(infos.none { it.state == WorkInfo.State.FAILED })
+        wm.cancelUniqueWork(EncoladorPublicador.NOMBRE_TRABAJO_UNICO).result.get()
     }
 
     @Test

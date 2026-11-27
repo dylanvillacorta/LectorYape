@@ -46,6 +46,12 @@ class ClienteLectorYapeHttp(
                 detail = "Falta el token de la aplicacion."
             )
         }
+        if (!esTokenHeaderValido(tokenLimpio)) {
+            return@withContext ResultadoEnvioPago.ErrorPermanente(
+                codigoHttp = 0,
+                detail = "El token de la aplicacion tiene un formato invalido."
+            )
+        }
 
         val url = base.newBuilder()
             .addPathSegments("v1/pagos")
@@ -66,7 +72,7 @@ class ClienteLectorYapeHttp(
                         val resultado = runCatching {
                             jsonCodec.decodeFromString(ResultadoPago.serializer(), bodyTexto)
                         }.getOrNull()
-                        if (resultado != null) {
+                        if (resultado != null && resultado.seq >= 1L) {
                             ResultadoEnvioPago.Exito(
                                 seq = resultado.seq,
                                 duplicado = resultado.duplicado
@@ -81,7 +87,7 @@ class ClienteLectorYapeHttp(
                     429, in 500..599 -> {
                         val problema = parsearProblema(bodyTexto)
                         ResultadoEnvioPago.ErrorTransitorio(
-                            motivo = problema?.detail ?: "Error HTTP ${response.code}",
+                            motivo = mensajeError(problema, response.code),
                             codigoHttp = response.code
                         )
                     }
@@ -89,8 +95,8 @@ class ClienteLectorYapeHttp(
                         val problema = parsearProblema(bodyTexto)
                         ResultadoEnvioPago.ErrorPermanente(
                             codigoHttp = response.code,
-                            detail = problema?.detail ?: "Error HTTP ${response.code}",
-                            title = problema?.title
+                            detail = mensajeError(problema, response.code),
+                            title = problema?.title?.takeIf { it.isNotBlank() }
                         )
                     }
                     else -> ResultadoEnvioPago.ErrorTransitorio(
@@ -143,7 +149,7 @@ class ClienteLectorYapeHttp(
                     429, in 500..599 -> {
                         val problema = parsearProblema(bodyTexto)
                         ResultadoSalud.ErrorTransitorio(
-                            motivo = problema?.detail ?: "Error HTTP ${response.code}",
+                            motivo = mensajeError(problema, response.code),
                             codigoHttp = response.code
                         )
                     }
@@ -151,7 +157,7 @@ class ClienteLectorYapeHttp(
                         val problema = parsearProblema(bodyTexto)
                         ResultadoSalud.ErrorPermanente(
                             codigoHttp = response.code,
-                            detail = problema?.detail ?: "Error HTTP ${response.code}"
+                            detail = mensajeError(problema, response.code)
                         )
                     }
                     else -> ResultadoSalud.ErrorTransitorio(
@@ -185,6 +191,12 @@ class ClienteLectorYapeHttp(
                 detail = "Falta el token de la aplicacion."
             )
         }
+        if (!esTokenHeaderValido(tokenLimpio)) {
+            return@withContext ResultadoLatido.ErrorPermanente(
+                codigoHttp = 0,
+                detail = "El token de la aplicacion tiene un formato invalido."
+            )
+        }
 
         val url = base.newBuilder()
             .addPathSegments("v1/latidos")
@@ -205,7 +217,7 @@ class ClienteLectorYapeHttp(
                     429, in 500..599 -> {
                         val problema = parsearProblema(bodyTexto)
                         ResultadoLatido.ErrorTransitorio(
-                            motivo = problema?.detail ?: "Error HTTP ${response.code}",
+                            motivo = mensajeError(problema, response.code),
                             codigoHttp = response.code
                         )
                     }
@@ -213,7 +225,7 @@ class ClienteLectorYapeHttp(
                         val problema = parsearProblema(bodyTexto)
                         ResultadoLatido.ErrorPermanente(
                             codigoHttp = response.code,
-                            detail = problema?.detail ?: "Error HTTP ${response.code}"
+                            detail = mensajeError(problema, response.code)
                         )
                     }
                     else -> ResultadoLatido.ErrorTransitorio(
@@ -235,6 +247,16 @@ class ClienteLectorYapeHttp(
         return runCatching {
             jsonCodec.decodeFromString(Problema.serializer(), bodyTexto)
         }.getOrNull()
+    }
+
+    private fun mensajeError(problema: Problema?, codigoHttp: Int): String {
+        return problema?.detail?.takeIf { it.isNotBlank() }
+            ?: problema?.title?.takeIf { it.isNotBlank() }
+            ?: "Error HTTP $codigoHttp"
+    }
+
+    private fun esTokenHeaderValido(token: String): Boolean {
+        return token.all { ch -> ch in '\u0021'..'\u007e' }
     }
 
     companion object {
