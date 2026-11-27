@@ -33,7 +33,7 @@ interface PagoDao {
     @Query(
         "UPDATE pagos SET estado = '${PagoEntity.ESTADO_PUBLICADO}', " +
             "publicado_en = :publicadoEn, seq_servidor = :seqServidor " +
-            "WHERE clave = :clave"
+            "WHERE clave = :clave AND estado = '${PagoEntity.ESTADO_PENDIENTE}'"
     )
     suspend fun marcarPublicado(
         clave: String,

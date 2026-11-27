@@ -10,6 +10,7 @@ import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter.LOG_TAG
+import com.dylanvillacorta.lectoryape.sync.EncoladorPublicador
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.IdentityHashMap
@@ -40,7 +41,9 @@ class YapeNotificationListenerService : NotificationListenerService() {
     }
 
     @Volatile
-    internal var encoladorPublicacion: EncoladorPublicacion = EncoladorPublicacion { _ -> }
+    internal var encoladorPublicacion: EncoladorPublicacion = EncoladorPublicacion { _ ->
+        EncoladorPublicador.encolar(applicationContext)
+    }
 
     @Volatile
     internal var procesador: ProcesadorNotificacion = ProcesadorPagoRoom(
@@ -89,6 +92,11 @@ class YapeNotificationListenerService : NotificationListenerService() {
             }
         } finally {
             conectado.set(true)
+            runCatching {
+                encoladorPublicacion.encolar("onListenerConnected")
+            }.onFailure { ex ->
+                Log.w(LOG_TAG, "onListenerConnected: no se pudo encolar publicador", ex)
+            }
         }
     }
 
