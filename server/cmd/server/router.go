@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/dylanvillacorta/lectoryape/server/ent"
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/latidos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/pagos"
@@ -40,7 +41,7 @@ func (s *strictServer) ObtenerEstado(ctx context.Context, req api.ObtenerEstadoR
 	return s.latidos.ObtenerEstado(ctx, req)
 }
 
-func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger) (http.Handler, error) {
+func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client) (http.Handler, error) {
 	validator, err := middleware.OpenAPIValidator(tokenApp, tokenLectura)
 	if err != nil {
 		return nil, err
@@ -58,7 +59,7 @@ func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pin
 
 	srv := &strictServer{
 		health:  health.NewHandler(db),
-		pagos:   pagos.NewHandler(),
+		pagos:   pagos.NewHandler(pagos.NewService(entClient)),
 		latidos: latidos.NewHandler(),
 	}
 

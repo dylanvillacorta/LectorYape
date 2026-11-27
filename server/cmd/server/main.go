@@ -59,7 +59,10 @@ func run(logger *slog.Logger) error {
 		return fmt.Errorf("error al aplicar migraciones: %w", err)
 	}
 
-	router, err := newRouter(logger, cfg.TokenApp, cfg.TokenLectura, pool)
+	entClient := database.NewEntClient(pool)
+	defer entClient.Close()
+
+	router, err := newRouter(logger, cfg.TokenApp, cfg.TokenLectura, pool, entClient)
 	if err != nil {
 		return fmt.Errorf("error al construir router: %w", err)
 	}

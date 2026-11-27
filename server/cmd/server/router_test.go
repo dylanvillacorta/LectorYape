@@ -46,7 +46,7 @@ func assertProblem(t *testing.T, rec *httptest.ResponseRecorder, expectedStatus 
 
 func TestHealthEndpoint(t *testing.T) {
 	t.Run("200 cuando Postgres responde", func(t *testing.T) {
-		router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{})
+		router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{}, nil)
 		require.NoError(t, err)
 
 		req := httptest.NewRequest(http.MethodGet, "/health", nil)
@@ -60,7 +60,7 @@ func TestHealthEndpoint(t *testing.T) {
 	})
 
 	t.Run("503 RFC 7807 cuando Postgres falla", func(t *testing.T) {
-		router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{err: errors.New("conexión rechazada")})
+		router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{err: errors.New("conexión rechazada")}, nil)
 		require.NoError(t, err)
 
 		req := httptest.NewRequest(http.MethodGet, "/health", nil)
@@ -71,7 +71,7 @@ func TestHealthEndpoint(t *testing.T) {
 	})
 
 	t.Run("503 RFC 7807 cuando db es nil", func(t *testing.T) {
-		router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, nil)
+		router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, nil, nil)
 		require.NoError(t, err)
 
 		req := httptest.NewRequest(http.MethodGet, "/health", nil)
@@ -83,10 +83,9 @@ func TestHealthEndpoint(t *testing.T) {
 }
 
 func TestUnimplementedV1Endpoints(t *testing.T) {
-	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{})
+	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{}, nil)
 	require.NoError(t, err)
 
-	validPago := `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"Yape! Juan te envió S/ 10.00"}`
 	validLatido := `{"device_id":"550e8400-e29b-41d4-a716-446655440000","version_app":"0.1.0","pendientes":0,"permiso_notificaciones":true}`
 
 	tests := []struct {
@@ -96,19 +95,6 @@ func TestUnimplementedV1Endpoints(t *testing.T) {
 		token  string
 		body   string
 	}{
-		{
-			name:   "POST /v1/pagos devuelve 501 RFC 7807",
-			method: http.MethodPost,
-			target: "/v1/pagos",
-			token:  handlerTestTokenApp,
-			body:   validPago,
-		},
-		{
-			name:   "GET /v1/pagos devuelve 501 RFC 7807",
-			method: http.MethodGet,
-			target: "/v1/pagos",
-			token:  handlerTestTokenLectura,
-		},
 		{
 			name:   "POST /v1/latidos devuelve 501 RFC 7807",
 			method: http.MethodPost,
@@ -148,7 +134,7 @@ func TestUnimplementedV1Endpoints(t *testing.T) {
 }
 
 func TestRouter_NotFoundAndMethodNotAllowed(t *testing.T) {
-	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{})
+	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, fakePinger{}, nil)
 	require.NoError(t, err)
 
 	t.Run("ruta inexistente responde 404 RFC 7807", func(t *testing.T) {
@@ -179,7 +165,7 @@ func TestHealthEndpoint_Integration(t *testing.T) {
 
 	require.NoError(t, migrate.Up(ctx, pool))
 
-	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, pool)
+	router, err := newRouter(nil, handlerTestTokenApp, handlerTestTokenLectura, pool, nil)
 	require.NoError(t, err)
 
 	req := httptest.NewRequest(http.MethodGet, "/health", nil)

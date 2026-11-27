@@ -30,7 +30,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 ## Servidor
 
-- [ ] **B05 — Persistencia de pagos.** Esquema ent de `pagos` y `pagos_secuencia`, migración goose generada con Atlas
+- [x] **B05 — Persistencia de pagos.** Esquema ent de `pagos` y `pagos_secuencia`, migración goose generada con Atlas
   (`scripts/db-migrate-diff.sh`), `POST /v1/pagos` con la inserción serializada de ARQUITECTURA §4.5,
   `GET /v1/pagos` con cursor, y las tres pruebas obligatorias de concurrencia y sin huecos, más pruebas de API con
   `httptest` bien y mal formadas. Dep.: B03.
@@ -65,7 +65,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 ## Entrega
 
-- [ ] **B15 — CI y scripts de release.** `.github/workflows/docker.yml` (verificación Go, build QEMU y Buildx
+- [x] **B15 — CI y scripts de release.** `.github/workflows/docker.yml` (verificación Go, build QEMU y Buildx
   `linux/amd64` y `linux/arm64`, sin publicar en PRs, publicación en GHCR privado solo con tag `vX.Y.Z`, tags `X.Y.Z`,
   `X.Y`, `latest` y `<sha-corto>`), `.github/workflows/android.yml` (lint, test y build sin firmar),
   `deploy/docker-compose.yml` de producción (solo el servidor, sin puertos en host, secretos por entorno),
