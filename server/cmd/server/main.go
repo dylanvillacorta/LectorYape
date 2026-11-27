@@ -62,7 +62,18 @@ func run(logger *slog.Logger) error {
 	entClient := database.NewEntClient(pool)
 	defer entClient.Close()
 
-	router, err := newRouter(logger, cfg.TokenApp, cfg.TokenLectura, pool, entClient)
+	sqlDB := database.OpenSQLDB(pool)
+	defer sqlDB.Close()
+
+	router, err := newRouter(
+		logger,
+		cfg.TokenApp,
+		cfg.TokenLectura,
+		pool,
+		entClient,
+		withSQLDB(sqlDB),
+		withUmbralEnLinea(cfg.UmbralEnLinea),
+	)
 	if err != nil {
 		return fmt.Errorf("error al construir router: %w", err)
 	}

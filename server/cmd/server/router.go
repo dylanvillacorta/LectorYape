@@ -2,17 +2,21 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/ent"
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/latidos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/pagos"
+	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/health"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/middleware"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/response"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type strictServer struct {
@@ -41,7 +45,50 @@ func (s *strictServer) ObtenerEstado(ctx context.Context, req api.ObtenerEstadoR
 	return s.latidos.ObtenerEstado(ctx, req)
 }
 
-func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client) (http.Handler, error) {
+type routerOptions struct {
+	sqlDB         *sql.DB
+	umbralEnLinea time.Duration
+	clock         func() time.Time
+}
+
+type routerOption func(*routerOptions)
+
+func withSQLDB(db *sql.DB) routerOption {
+	return func(o *routerOptions) {
+		o.sqlDB = db
+	}
+}
+
+func withUmbralEnLinea(d time.Duration) routerOption {
+	return func(o *routerOptions) {
+		o.umbralEnLinea = d
+	}
+}
+
+func withClock(now func() time.Time) routerOption {
+	return func(o *routerOptions) {
+		o.clock = now
+	}
+}
+
+func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client, opts ...routerOption) (http.Handler, error) {
+	var cfg routerOptions
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&cfg)
+		}
+	}
+	if cfg.sqlDB == nil {
+		if pool, ok := db.(*pgxpool.Pool); ok && pool != nil {
+			cfg.sqlDB = database.OpenSQLDB(pool)
+		}
+	}
+
+	latidosSvc := latidos.NewService(entClient, cfg.sqlDB, cfg.umbralEnLinea)
+	if cfg.clock != nil {
+		latidosSvc = latidosSvc.WithClock(cfg.clock)
+	}
+
 	validator, err := middleware.OpenAPIValidator(tokenApp, tokenLectura)
 	if err != nil {
 		return nil, err
@@ -60,7 +107,7 @@ func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pin
 	srv := &strictServer{
 		health:  health.NewHandler(db),
 		pagos:   pagos.NewHandler(pagos.NewService(entClient)),
-		latidos: latidos.NewHandler(),
+		latidos: latidos.NewHandler(latidosSvc),
 	}
 
 	strictHandler := api.NewStrictHandlerWithOptions(srv, nil, api.StrictHTTPServerOptions{

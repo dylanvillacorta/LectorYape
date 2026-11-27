@@ -6,6 +6,9 @@ import (
 	"entgo.io/ent/dialect/sql"
 )
 
+// Dispositivo is the predicate function for dispositivo builders.
+type Dispositivo func(*sql.Selector)
+
 // Pago is the predicate function for pago builders.
 type Pago func(*sql.Selector)
 

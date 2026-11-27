@@ -14,6 +14,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
+	"github.com/dylanvillacorta/lectoryape/server/ent/dispositivo"
 	"github.com/dylanvillacorta/lectoryape/server/ent/pago"
 	"github.com/dylanvillacorta/lectoryape/server/ent/pagossecuencia"
 )
@@ -23,6 +24,8 @@ type Client struct {
 	config
 	// Schema is the client for creating, migrating and dropping schema.
 	Schema *migrate.Schema
+	// Dispositivo is the client for interacting with the Dispositivo builders.
+	Dispositivo *DispositivoClient
 	// Pago is the client for interacting with the Pago builders.
 	Pago *PagoClient
 	// PagosSecuencia is the client for interacting with the PagosSecuencia builders.
@@ -38,6 +41,7 @@ func NewClient(opts ...Option) *Client {
 
 func (c *Client) init() {
 	c.Schema = migrate.NewSchema(c.driver)
+	c.Dispositivo = NewDispositivoClient(c.config)
 	c.Pago = NewPagoClient(c.config)
 	c.PagosSecuencia = NewPagosSecuenciaClient(c.config)
 }
@@ -132,6 +136,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	return &Tx{
 		ctx:            ctx,
 		config:         cfg,
+		Dispositivo:    NewDispositivoClient(cfg),
 		Pago:           NewPagoClient(cfg),
 		PagosSecuencia: NewPagosSecuenciaClient(cfg),
 	}, nil
@@ -153,6 +158,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	return &Tx{
 		ctx:            ctx,
 		config:         cfg,
+		Dispositivo:    NewDispositivoClient(cfg),
 		Pago:           NewPagoClient(cfg),
 		PagosSecuencia: NewPagosSecuenciaClient(cfg),
 	}, nil
@@ -161,7 +167,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 // Debug returns a new debug-client. It's used to get verbose logging on specific operations.
 //
 //	client.Debug().
-//		Pago.
+//		Dispositivo.
 //		Query().
 //		Count(ctx)
 func (c *Client) Debug() *Client {
@@ -183,6 +189,7 @@ func (c *Client) Close() error {
 // Use adds the mutation hooks to all the entity clients.
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
+	c.Dispositivo.Use(hooks...)
 	c.Pago.Use(hooks...)
 	c.PagosSecuencia.Use(hooks...)
 }
@@ -190,6 +197,7 @@ func (c *Client) Use(hooks ...Hook) {
 // Intercept adds the query interceptors to all the entity clients.
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
+	c.Dispositivo.Intercept(interceptors...)
 	c.Pago.Intercept(interceptors...)
 	c.PagosSecuencia.Intercept(interceptors...)
 }
@@ -197,12 +205,147 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 // Mutate implements the ent.Mutator interface.
 func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 	switch m := m.(type) {
+	case *DispositivoMutation:
+		return c.Dispositivo.mutate(ctx, m)
 	case *PagoMutation:
 		return c.Pago.mutate(ctx, m)
 	case *PagosSecuenciaMutation:
 		return c.PagosSecuencia.mutate(ctx, m)
 	default:
 		return nil, fmt.Errorf("ent: unknown mutation type %T", m)
+	}
+}
+
+// DispositivoClient is a client for the Dispositivo schema.
+type DispositivoClient struct {
+	config
+}
+
+// NewDispositivoClient returns a client for the Dispositivo from the given config.
+func NewDispositivoClient(c config) *DispositivoClient {
+	return &DispositivoClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `dispositivo.Hooks(f(g(h())))`.
+func (c *DispositivoClient) Use(hooks ...Hook) {
+	c.hooks.Dispositivo = append(c.hooks.Dispositivo, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `dispositivo.Intercept(f(g(h())))`.
+func (c *DispositivoClient) Intercept(interceptors ...Interceptor) {
+	c.inters.Dispositivo = append(c.inters.Dispositivo, interceptors...)
+}
+
+// Create returns a builder for creating a Dispositivo entity.
+func (c *DispositivoClient) Create() *DispositivoCreate {
+	mutation := newDispositivoMutation(c.config, OpCreate)
+	return &DispositivoCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of Dispositivo entities.
+func (c *DispositivoClient) CreateBulk(builders ...*DispositivoCreate) *DispositivoCreateBulk {
+	return &DispositivoCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *DispositivoClient) MapCreateBulk(slice any, setFunc func(*DispositivoCreate, int)) *DispositivoCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &DispositivoCreateBulk{err: fmt.Errorf("calling to DispositivoClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*DispositivoCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &DispositivoCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for Dispositivo.
+func (c *DispositivoClient) Update() *DispositivoUpdate {
+	mutation := newDispositivoMutation(c.config, OpUpdate)
+	return &DispositivoUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *DispositivoClient) UpdateOne(_m *Dispositivo) *DispositivoUpdateOne {
+	mutation := newDispositivoMutation(c.config, OpUpdateOne, withDispositivo(_m))
+	return &DispositivoUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *DispositivoClient) UpdateOneID(id string) *DispositivoUpdateOne {
+	mutation := newDispositivoMutation(c.config, OpUpdateOne, withDispositivoID(id))
+	return &DispositivoUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for Dispositivo.
+func (c *DispositivoClient) Delete() *DispositivoDelete {
+	mutation := newDispositivoMutation(c.config, OpDelete)
+	return &DispositivoDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *DispositivoClient) DeleteOne(_m *Dispositivo) *DispositivoDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *DispositivoClient) DeleteOneID(id string) *DispositivoDeleteOne {
+	builder := c.Delete().Where(dispositivo.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &DispositivoDeleteOne{builder}
+}
+
+// Query returns a query builder for Dispositivo.
+func (c *DispositivoClient) Query() *DispositivoQuery {
+	return &DispositivoQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeDispositivo},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a Dispositivo entity by its id.
+func (c *DispositivoClient) Get(ctx context.Context, id string) (*Dispositivo, error) {
+	return c.Query().Where(dispositivo.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *DispositivoClient) GetX(ctx context.Context, id string) *Dispositivo {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *DispositivoClient) Hooks() []Hook {
+	return c.hooks.Dispositivo
+}
+
+// Interceptors returns the client interceptors.
+func (c *DispositivoClient) Interceptors() []Interceptor {
+	return c.inters.Dispositivo
+}
+
+func (c *DispositivoClient) mutate(ctx context.Context, m *DispositivoMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&DispositivoCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&DispositivoUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&DispositivoUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&DispositivoDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("ent: unknown Dispositivo mutation op: %q", m.Op())
 	}
 }
 
@@ -475,9 +618,9 @@ func (c *PagosSecuenciaClient) mutate(ctx context.Context, m *PagosSecuenciaMuta
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		Pago, PagosSecuencia []ent.Hook
+		Dispositivo, Pago, PagosSecuencia []ent.Hook
 	}
 	inters struct {
-		Pago, PagosSecuencia []ent.Interceptor
+		Dispositivo, Pago, PagosSecuencia []ent.Interceptor
 	}
 )

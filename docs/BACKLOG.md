@@ -34,7 +34,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   (`scripts/db-migrate-diff.sh`), `POST /v1/pagos` con la inserción serializada de ARQUITECTURA §4.5,
   `GET /v1/pagos` con cursor, y las tres pruebas obligatorias de concurrencia y sin huecos, más pruebas de API con
   `httptest` bien y mal formadas. Dep.: B03.
-- [ ] **B06 — Latidos y estado.** Esquema `dispositivos`, `POST /v1/latidos` (upsert), `GET /v1/estado` con
+- [x] **B06 — Latidos y estado.** Esquema `dispositivos`, `POST /v1/latidos` (upsert), `GET /v1/estado` con
   `en_linea`, `ultimo_seq` y umbral configurable, separación de tokens (`403` cruzado) y pruebas de API. Dep.: B05
   (comparten migraciones).
 

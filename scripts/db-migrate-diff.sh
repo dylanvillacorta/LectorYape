@@ -33,8 +33,35 @@ fi
 
 DEV_URL="${ATLAS_DEV_URL:-docker://postgres/18.6/dev?search_path=public}"
 
+normalize_lf_dir() {
+  local dir="$1"
+  local changed=0
+  local tmp_file
+  for f in "${dir}"/*.sql "${dir}/atlas.sum"; do
+    [ -f "${f}" ] || continue
+    if grep -q $'\r' "${f}"; then
+      tmp_file="$(mktemp)"
+      tr -d '\r' < "${f}" > "${tmp_file}"
+      mv "${tmp_file}" "${f}"
+      if [[ "${f}" == *.sql ]]; then
+        changed=1
+      fi
+    fi
+  done
+  return "${changed}"
+}
+
 cd "${ROOT_DIR}/server"
+normalize_lf_dir "migrations" || true
+
 "${ATLAS_BIN}" migrate diff "${MIGRATION_NAME}" \
   --dir "file://migrations?format=goose" \
   --to "ent://ent/schema" \
   --dev-url "${DEV_URL}"
+
+if ! normalize_lf_dir "migrations"; then
+  "${ATLAS_BIN}" migrate hash --dir "file://migrations?format=goose"
+  normalize_lf_dir "migrations" || true
+fi
+
+"${ATLAS_BIN}" migrate validate --dir "file://migrations?format=goose"

@@ -5,6 +5,7 @@ package ent
 import (
 	"time"
 
+	"github.com/dylanvillacorta/lectoryape/server/ent/dispositivo"
 	"github.com/dylanvillacorta/lectoryape/server/ent/pago"
 	"github.com/dylanvillacorta/lectoryape/server/ent/schema"
 )
@@ -13,6 +14,16 @@ import (
 // (default values, validators, hooks and policies) and stitches it
 // to their package variables.
 func init() {
+	dispositivoFields := schema.Dispositivo{}.Fields()
+	_ = dispositivoFields
+	// dispositivoDescPendientes is the schema descriptor for pendientes field.
+	dispositivoDescPendientes := dispositivoFields[3].Descriptor()
+	// dispositivo.PendientesValidator is a validator for the "pendientes" field. It is called by the builders before save.
+	dispositivo.PendientesValidator = dispositivoDescPendientes.Validators[0].(func(int32) error)
+	// dispositivoDescID is the schema descriptor for id field.
+	dispositivoDescID := dispositivoFields[0].Descriptor()
+	// dispositivo.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	dispositivo.IDValidator = dispositivoDescID.Validators[0].(func(string) error)
 	pagoFields := schema.Pago{}.Fields()
 	_ = pagoFields
 	// pagoDescIdempotencyKey is the schema descriptor for idempotency_key field.
