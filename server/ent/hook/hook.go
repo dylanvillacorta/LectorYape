@@ -9,6 +9,18 @@ import (
 	"github.com/dylanvillacorta/lectoryape/server/ent"
 )
 
+// The DispositivoFunc type is an adapter to allow the use of ordinary
+// function as Dispositivo mutator.
+type DispositivoFunc func(context.Context, *ent.DispositivoMutation) (ent.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f DispositivoFunc) Mutate(ctx context.Context, m ent.Mutation) (ent.Value, error) {
+	if mv, ok := m.(*ent.DispositivoMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *ent.DispositivoMutation", m)
+}
+
 // The PagoFunc type is an adapter to allow the use of ordinary
 // function as Pago mutator.
 type PagoFunc func(context.Context, *ent.PagoMutation) (ent.Value, error)

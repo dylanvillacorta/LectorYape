@@ -12,6 +12,7 @@ import (
 	"entgo.io/ent"
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
+	"github.com/dylanvillacorta/lectoryape/server/ent/dispositivo"
 	"github.com/dylanvillacorta/lectoryape/server/ent/pago"
 	"github.com/dylanvillacorta/lectoryape/server/ent/pagossecuencia"
 )
@@ -74,6 +75,7 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
+			dispositivo.Table:    dispositivo.ValidColumn,
 			pago.Table:           pago.ValidColumn,
 			pagossecuencia.Table: pagossecuencia.ValidColumn,
 		})

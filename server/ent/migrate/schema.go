@@ -9,6 +9,20 @@ import (
 )
 
 var (
+	// DispositivosColumns holds the columns for the "dispositivos" table.
+	DispositivosColumns = []*schema.Column{
+		{Name: "device_id", Type: field.TypeString, Size: 2147483647},
+		{Name: "ultimo_latido_en", Type: field.TypeTime, SchemaType: map[string]string{"postgres": "timestamptz"}},
+		{Name: "version_app", Type: field.TypeString, Size: 2147483647},
+		{Name: "pendientes", Type: field.TypeInt32},
+		{Name: "permiso_notificaciones", Type: field.TypeBool},
+	}
+	// DispositivosTable holds the schema information for the "dispositivos" table.
+	DispositivosTable = &schema.Table{
+		Name:       "dispositivos",
+		Columns:    DispositivosColumns,
+		PrimaryKey: []*schema.Column{DispositivosColumns[0]},
+	}
 	// PagosColumns holds the columns for the "pagos" table.
 	PagosColumns = []*schema.Column{
 		{Name: "seq", Type: field.TypeInt64},
@@ -41,12 +55,16 @@ var (
 	}
 	// Tables holds all the tables in the schema.
 	Tables = []*schema.Table{
+		DispositivosTable,
 		PagosTable,
 		PagosSecuenciaTable,
 	}
 )
 
 func init() {
+	DispositivosTable.Annotation = &entsql.Annotation{
+		Table: "dispositivos",
+	}
 	PagosTable.Annotation = &entsql.Annotation{
 		Table: "pagos",
 	}

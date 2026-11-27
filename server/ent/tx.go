@@ -12,6 +12,8 @@ import (
 // Tx is a transactional client that is created by calling Client.Tx().
 type Tx struct {
 	config
+	// Dispositivo is the client for interacting with the Dispositivo builders.
+	Dispositivo *DispositivoClient
 	// Pago is the client for interacting with the Pago builders.
 	Pago *PagoClient
 	// PagosSecuencia is the client for interacting with the PagosSecuencia builders.
@@ -147,6 +149,7 @@ func (tx *Tx) Client() *Client {
 }
 
 func (tx *Tx) init() {
+	tx.Dispositivo = NewDispositivoClient(tx.config)
 	tx.Pago = NewPagoClient(tx.config)
 	tx.PagosSecuencia = NewPagosSecuenciaClient(tx.config)
 }
@@ -158,7 +161,7 @@ func (tx *Tx) init() {
 // of them in order to commit or rollback the transaction.
 //
 // If a closed transaction is embedded in one of the generated entities, and the entity
-// applies a query, for example: Pago.QueryXXX(), the query will be executed
+// applies a query, for example: Dispositivo.QueryXXX(), the query will be executed
 // through the driver which created this transaction.
 //
 // Note that txDriver is not goroutine safe.
