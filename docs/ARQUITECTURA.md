@@ -318,6 +318,12 @@ Solo el usuario puede validarlo, instalando a mano una build de debug en el tel�
 
 Hasta entonces, el filtro de paquete y el parser se implementan configurables y probados con textos de ejemplo.
 
+Para facilitar esta validación sin depender de Logcat ni modificar `LectorYape`, el módulo `android/inspector` genera un
+APK de diagnóstico separado (`LectorYape Inspector`, sin permisos de red) que captura en almacenamiento interno (JSON
+Lines) todas las notificaciones de todas las apps con sus metadatos, extras completos y `publicVersion`. En la Etapa 1,
+el usuario lo instala manualmente en el teléfono, concede acceso a notificaciones, realiza yapes reales (incluyendo con
+pantalla bloqueada), exporta o comparte el archivo `.jsonl` desde la app y lo desinstala al terminar el diagnóstico.
+
 ## 8. Valores por defecto adoptados
 
 Decisiones tomadas por el Coordinador sin consulta explícita; el usuario puede cambiarlas:
