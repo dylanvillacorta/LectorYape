@@ -1,0 +1,49 @@
+package com.dylanvillacorta.lectoryape.inspector
+
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+class InspectorNotificationListenerService : NotificationListenerService() {
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        val store = NotificationLogStore.getInstance(applicationContext)
+        val active = try {
+            activeNotifications
+        } catch (_: Throwable) {
+            null
+        } ?: return
+
+        for (sbn in active) {
+            if (sbn != null) {
+                capture(sbn, CaptureEvent.ACTIVA_AL_CONECTAR, store)
+            }
+        }
+    }
+
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        super.onNotificationPosted(sbn)
+        if (sbn == null) return
+        capture(sbn, CaptureEvent.POSTED, NotificationLogStore.getInstance(applicationContext))
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        super.onNotificationRemoved(sbn)
+        if (sbn == null) return
+        capture(sbn, CaptureEvent.REMOVED, NotificationLogStore.getInstance(applicationContext))
+    }
+
+    private fun capture(
+        sbn: StatusBarNotification,
+        event: CaptureEvent,
+        store: NotificationLogStore,
+    ) {
+        val record = NotificationExtractor.extract(
+            context = applicationContext,
+            sbn = sbn,
+            evento = event,
+        )
+        val jsonLine = NotificationRecordSerializer.serialize(record)
+        store.appendAsync(jsonLine)
+    }
+}

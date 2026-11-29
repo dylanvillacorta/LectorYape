@@ -73,5 +73,9 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 - [x] **B16 — Prueba de resistencia.** `scripts/emulator-check.sh`: crea y arranca el AVD `lectoryape-api33`, instala
   el APK, simula ráfagas de pagos, prueba reinicio, Doze y falta de red sin pérdidas ni duplicados, y mide el TOTAL PSS
   en reposo (50 MB o menos). Dep.: B12, B13 y B14.
+- [x] **B17 — Inspector de notificaciones (Etapa 1).** Módulo Gradle separado `android/inspector` (`LectorYape
+  Inspector`, sin permisos de red) que captura todas las notificaciones de todas las apps con todos sus extras y
+  `publicVersion` en un archivo JSON Lines interno (rotación 5000 registros / 20 MB), con visor, exportación
+  (`ACTION_CREATE_DOCUMENT`), compartido y borrado. Dep.: B04.
 
 Al completar B16: preparar `release/v0.1.0` (AGENTS.md §3 y §8) y presentar la Puerta de producción (G1).
