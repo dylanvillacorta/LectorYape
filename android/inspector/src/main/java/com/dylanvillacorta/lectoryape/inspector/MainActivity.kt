@@ -3,11 +3,14 @@ package com.dylanvillacorta.lectoryape.inspector
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
@@ -21,6 +24,7 @@ import java.time.ZonedDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
 
@@ -32,10 +36,15 @@ class MainActivity : Activity() {
     private lateinit var adapter: RecordAdapter
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val items = ArrayList<RecordSummary>()
+    private val reloadInFlight = AtomicBoolean(false)
+    private val reloadQueued = AtomicBoolean(false)
+
+    private val reloadRunnable = Runnable { reloadRecords() }
 
     private val storeListener: () -> Unit = {
-        runOnUiThread { reloadRecords() }
+        mainHandler.post { scheduleReload(immediate = false) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,13 +62,18 @@ class MainActivity : Activity() {
         listRecords.setOnItemClickListener { _, _, position, _ ->
             val item = adapter.getItem(position) ?: return@setOnItemClickListener
             val intent = Intent(this, DetailActivity::class.java).apply {
-                putExtra(DetailActivity.EXTRA_RAW_JSON, item.rawJsonLine)
+                if (item.rawJsonLine.length > DetailActivity.INTENT_JSON_CHAR_LIMIT) {
+                    DetailActivity.pendingLargeJson = item.rawJsonLine
+                    putExtra(DetailActivity.EXTRA_USE_PENDING_JSON, true)
+                } else {
+                    putExtra(DetailActivity.EXTRA_RAW_JSON, item.rawJsonLine)
+                }
             }
             startActivity(intent)
         }
 
         findViewById<Button>(R.id.btnOpenSettings).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            openNotificationSettings()
         }
         findViewById<Button>(R.id.btnExport).setOnClickListener { startExport() }
         findViewById<Button>(R.id.btnShare).setOnClickListener { startShare() }
@@ -74,17 +88,34 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         updateAccessStatus()
-        reloadRecords()
+        scheduleReload(immediate = true)
     }
 
     override fun onStop() {
         store.removeChangeListener(storeListener)
+        mainHandler.removeCallbacks(reloadRunnable)
         super.onStop()
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
         ioExecutor.shutdown()
         super.onDestroy()
+    }
+
+    private fun openNotificationSettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            try {
+                val appIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", packageName, null)
+                }
+                startActivity(appIntent)
+            } catch (_: ActivityNotFoundException) {
+                Toast.makeText(this, R.string.settings_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun updateAccessStatus() {
@@ -107,23 +138,55 @@ class MainActivity : Activity() {
         return flat.split(':').any { it == component.flattenToString() }
     }
 
+    private fun scheduleReload(immediate: Boolean) {
+        mainHandler.removeCallbacks(reloadRunnable)
+        if (immediate) {
+            reloadRecords()
+        } else {
+            mainHandler.postDelayed(reloadRunnable, RELOAD_DEBOUNCE_MS)
+        }
+    }
+
     private fun reloadRecords() {
+        if (ioExecutor.isShutdown) return
+        if (!reloadInFlight.compareAndSet(false, true)) {
+            reloadQueued.set(true)
+            return
+        }
         ioExecutor.execute {
-            val loaded = store.readRecentSummariesNewestFirst()
-            runOnUiThread {
-                items.clear()
-                items.addAll(loaded)
-                adapter.notifyDataSetChanged()
-                txtCount.text = getString(R.string.records_count, loaded.size)
-                txtEmpty.visibility = if (loaded.isEmpty()) View.VISIBLE else View.GONE
+            try {
+                val page = store.readRecentSummariesPage(limit = NotificationLogStore.DEFAULT_UI_MAX_RECORDS)
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    items.clear()
+                    items.addAll(page.summariesNewestFirst)
+                    adapter.notifyDataSetChanged()
+                    txtCount.text = if (page.totalCount > page.summariesNewestFirst.size) {
+                        getString(
+                            R.string.records_count_capped,
+                            page.totalCount,
+                            page.summariesNewestFirst.size,
+                        )
+                    } else {
+                        getString(R.string.records_count, page.totalCount)
+                    }
+                    txtEmpty.visibility = if (page.totalCount == 0) View.VISIBLE else View.GONE
+                }
+            } finally {
+                reloadInFlight.set(false)
+                if (reloadQueued.getAndSet(false)) {
+                    mainHandler.post { reloadRecords() }
+                }
             }
         }
     }
 
     private fun startExport() {
+        if (ioExecutor.isShutdown) return
         ioExecutor.execute {
-            val hasData = store.readLinesOldestFirst().isNotEmpty()
+            val hasData = store.hasRecords()
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (!hasData) {
                     Toast.makeText(this, R.string.nothing_to_export, Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
@@ -152,15 +215,15 @@ class MainActivity : Activity() {
     }
 
     private fun writeExportToUri(uri: Uri) {
+        if (ioExecutor.isShutdown) return
         ioExecutor.execute {
             val result = runCatching {
-                val bytes = store.readRawFileBytes()
                 contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(bytes)
-                    out.flush()
+                    store.exportTo(out)
                 } ?: error("OutputStream nulo")
             }
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (result.isSuccess) {
                     Toast.makeText(this, R.string.export_success, Toast.LENGTH_SHORT).show()
                 } else {
@@ -172,11 +235,17 @@ class MainActivity : Activity() {
     }
 
     private fun startShare() {
+        if (ioExecutor.isShutdown) return
         ioExecutor.execute {
             val payload = store.buildSharePayload()
             runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
                 if (payload.totalCount == 0) {
                     Toast.makeText(this, R.string.nothing_to_share, Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                if (payload.includedCount == 0) {
+                    Toast.makeText(this, R.string.share_record_too_large, Toast.LENGTH_LONG).show()
                     return@runOnUiThread
                 }
                 if (payload.truncated) {
@@ -220,27 +289,43 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private class ViewHolder(
+        val txtHeader: TextView,
+        val txtApp: TextView,
+        val txtTitle: TextView,
+    )
+
     private inner class RecordAdapter(
         data: List<RecordSummary>,
     ) : ArrayAdapter<RecordSummary>(this, 0, data) {
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = convertView ?: LayoutInflater.from(context)
-                .inflate(R.layout.item_notification_record, parent, false)
+            val view: View
+            val holder: ViewHolder
+            if (convertView == null) {
+                view = LayoutInflater.from(context)
+                    .inflate(R.layout.item_notification_record, parent, false)
+                holder = ViewHolder(
+                    txtHeader = view.findViewById(R.id.txtItemHeader),
+                    txtApp = view.findViewById(R.id.txtItemApp),
+                    txtTitle = view.findViewById(R.id.txtItemTitle),
+                )
+                view.tag = holder
+            } else {
+                view = convertView
+                holder = view.tag as ViewHolder
+            }
+
             val item = getItem(position) ?: return view
 
-            val txtHeader = view.findViewById<TextView>(R.id.txtItemHeader)
-            val txtApp = view.findViewById<TextView>(R.id.txtItemApp)
-            val txtTitle = view.findViewById<TextView>(R.id.txtItemTitle)
-
             val limaTime = formatDisplayTime(item.capturadoEnIso)
-            txtHeader.text = "$limaTime · ${item.evento}"
-            txtApp.text = if (item.appName != null) {
+            holder.txtHeader.text = "$limaTime · ${item.evento}"
+            holder.txtApp.text = if (item.appName != null) {
                 "${item.appName} (${item.packageName})"
             } else {
                 item.packageName
             }
-            txtTitle.text = item.title ?: "(sin titulo)"
+            holder.txtTitle.text = item.title ?: "(sin titulo)"
             return view
         }
 
@@ -253,5 +338,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_EXPORT_DOCUMENT = 1001
+        private const val RELOAD_DEBOUNCE_MS = 150L
     }
 }

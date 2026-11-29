@@ -45,7 +45,7 @@ data class CapturedNotification(
     val isOngoing: Boolean?,
     val isClearable: Boolean?,
     val isGroup: Boolean?,
-    val userId: Int?,
+    val userId: String?,
     val pantallaBloqueada: Boolean?,
     val pantallaEncendida: Boolean?,
     val notification: NotificationDetails?,
@@ -84,9 +84,14 @@ object OrgJsonEncoder : JsonEncoder {
             is Iterable<*> -> toJsonArray(value)
             is Array<*> -> toJsonArray(value.asList())
             is Boolean, is Int, is Long, is String -> value
+            is Byte -> value.toInt()
+            is Short -> value.toInt()
             is Float -> if (value.isFinite()) value.toDouble() else value.toString()
             is Double -> if (value.isFinite()) value else value.toString()
-            is Number -> value.toDouble()
+            is Number -> {
+                val d = value.toDouble()
+                if (d.isFinite()) d else value.toString()
+            }
             else -> value.toString()
         }
     }

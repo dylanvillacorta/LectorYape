@@ -8,7 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class InspectorUnitTest {
 
@@ -17,6 +21,17 @@ class InspectorUnitTest {
 
     private class FakeCustomObject(private val body: String) {
         override fun toString(): String = body
+    }
+
+    private class ThrowingCustomObject {
+        override fun toString(): String = throw IllegalStateException("fallo al leer toString")
+    }
+
+    private class ThrowingCharSequence : CharSequence {
+        override val length: Int = 5
+        override fun get(index: Int): Char = 'a'
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence = "a"
+        override fun toString(): String = throw RuntimeException("span corrupto")
     }
 
     @Test
@@ -53,7 +68,7 @@ class InspectorUnitTest {
             isOngoing = false,
             isClearable = true,
             isGroup = false,
-            userId = 0,
+            userId = "UserHandle{0}",
             pantallaBloqueada = true,
             pantallaEncendida = false,
             notification = NotificationDetails(
@@ -95,6 +110,7 @@ class InspectorUnitTest {
         assertEquals("POSTED", map["evento"])
         assertEquals("com.bcp.innovacxion.yapeapp", map["package_name"])
         assertEquals("Yape", map["app_name"])
+        assertEquals("UserHandle{0}", map["user_id"])
         assertNull(map["tag"])
         assertEquals(true, map["pantalla_bloqueada"])
         assertEquals(false, map["pantalla_encendida"])
@@ -120,6 +136,7 @@ class InspectorUnitTest {
 
         val encoded = NotificationRecordSerializer.serialize(record, PureKotlinTestJsonEncoder)
         assertTrue(encoded.contains("\"android.title\":\"Yape!\""))
+        assertTrue(encoded.contains("\"user_id\":\"UserHandle{0}\""))
         assertTrue(encoded.contains("\"public_version\":{\"channel_id\":\"pagos\""))
     }
 
@@ -140,7 +157,7 @@ class InspectorUnitTest {
             isOngoing = false,
             isClearable = true,
             isGroup = false,
-            userId = 0,
+            userId = "UserHandle{0}",
             pantallaBloqueada = false,
             pantallaEncendida = true,
             notification = NotificationDetails(
@@ -173,6 +190,41 @@ class InspectorUnitTest {
     }
 
     @Test
+    fun convertExtraValue_preservesFullLongTextsAndHandlesThrowingValues() {
+        val longLine1 = "L1-" + "a".repeat(1600)
+        val longLine2 = "L2-" + "b".repeat(1600)
+        val longBigText = "BIG-" + "c".repeat(2000)
+        val longTitleBig = "TB-" + "d".repeat(1200)
+        val longSubText = "SUB-" + "e".repeat(1200)
+        val longSummary = "SUM-" + "f".repeat(1200)
+        val longInfo = "INF-" + "g".repeat(1200)
+        val longConv = "CONV-" + "h".repeat(1200)
+        val longTicker = "TICK-" + "i".repeat(1200)
+
+        assertEquals(longBigText, NotificationExtractor.convertExtraValue(StringBuilder(longBigText)))
+        assertEquals(longTitleBig, NotificationExtractor.convertExtraValue(longTitleBig))
+        assertEquals(longSubText, NotificationExtractor.convertExtraValue(longSubText))
+        assertEquals(longSummary, NotificationExtractor.convertExtraValue(longSummary))
+        assertEquals(longInfo, NotificationExtractor.convertExtraValue(longInfo))
+        assertEquals(longConv, NotificationExtractor.convertExtraValue(longConv))
+        assertEquals(longTicker, NotificationExtractor.convertExtraValue(longTicker))
+        assertEquals(
+            listOf(longLine1, longLine2),
+            NotificationExtractor.convertExtraValue(arrayOf<CharSequence>(longLine1, longLine2)),
+        )
+
+        val throwingObjResult = NotificationExtractor.convertExtraValue(ThrowingCustomObject()) as String
+        assertTrue(throwingObjResult.contains(ThrowingCustomObject::class.java.name))
+
+        val throwingSeqResult = NotificationExtractor.convertExtraValue(ThrowingCharSequence()) as String
+        assertTrue(throwingSeqResult.contains(ThrowingCharSequence::class.java.name))
+
+        val nestedList = listOf(listOf(listOf(listOf(listOf(listOf(listOf("profundo")))))))
+        val boundedResult = NotificationExtractor.convertExtraValue(nestedList)
+        assertNotNull(boundedResult)
+    }
+
+    @Test
     fun logStore_rotatesByRecordCount_discardingOldest() {
         val file = File(tempFolder.root, "notificaciones.jsonl")
         val store = NotificationLogStore(file = file, maxRecords = 5, maxBytes = 1024 * 1024)
@@ -187,6 +239,91 @@ class InspectorUnitTest {
             listOf("{\"seq\":4}", "{\"seq\":5}", "{\"seq\":6}", "{\"seq\":7}", "{\"seq\":8}"),
             lines,
         )
+    }
+
+    @Test
+    fun logStore_rotatesByByteSize_discardingOldestAndKeepingAtLeastNewest() {
+        val file = File(tempFolder.root, "size_rot.jsonl")
+        // Cada linea tiene ~22 bytes + \n = 23 bytes; con maxBytes = 50 deben caber 2 lineas.
+        val store = NotificationLogStore(file = file, maxRecords = 5000, maxBytes = 50)
+
+        for (i in 1..5) {
+            store.appendSync("{\"seq\":$i,\"pad\":\"123456\"}")
+        }
+
+        val lines = store.readLinesOldestFirst()
+        assertEquals(2, lines.size)
+        assertEquals("{\"seq\":4,\"pad\":\"123456\"}", lines[0])
+        assertEquals("{\"seq\":5,\"pad\":\"123456\"}", lines[1])
+        assertTrue(file.length() <= 50)
+
+        // Si un solo registro excede maxBytes, igual conserva ese ultimo registro sin vaciar el archivo.
+        store.appendSync("{\"seq\":6,\"pad\":\"${"z".repeat(80)}\"}")
+        val afterLarge = store.readLinesOldestFirst()
+        assertEquals(1, afterLarge.size)
+        assertTrue(afterLarge[0].contains("\"seq\":6"))
+    }
+
+    @Test
+    fun logStore_recoversFromIncompleteTrailingLineAndOrphanTempFile() {
+        val file = File(tempFolder.root, "crash_recovery.jsonl")
+        val orphanTmp = File(tempFolder.root, "crash_recovery.jsonl.tmp")
+        orphanTmp.writeText("basura temporal", StandardCharsets.UTF_8)
+        file.writeText("{\"seq\":1}\n{\"seq\":2,\"trun", StandardCharsets.UTF_8)
+
+        val store = NotificationLogStore(file = file, maxRecords = 5000, maxBytes = 1024 * 1024)
+        store.appendSync("{\"seq\":3}")
+
+        assertFalse(orphanTmp.exists())
+        val lines = store.readLinesOldestFirst()
+        assertEquals(listOf("{\"seq\":1}", "{\"seq\":3}"), lines)
+    }
+
+    @Test
+    fun logStore_appendAsync250Records_preservesAllInOrder() {
+        val file = File(tempFolder.root, "burst_250.jsonl")
+        val store = NotificationLogStore(file = file, maxRecords = 5000, maxBytes = 10 * 1024 * 1024)
+
+        val latch = CountDownLatch(250)
+        store.addChangeListener { latch.countDown() }
+
+        for (i in 1..250) {
+            store.appendAsync("{\"seq\":$i}")
+        }
+
+        assertTrue(latch.await(10, TimeUnit.SECONDS))
+        val lines = store.readLinesOldestFirst()
+        assertEquals(250, lines.size)
+        assertEquals("{\"seq\":1}", lines.first())
+        assertEquals("{\"seq\":250}", lines.last())
+    }
+
+    @Test
+    fun logStore_readRecentSummariesPage_capsAt500WhileReturningTotalCount() {
+        val file = File(tempFolder.root, "page_5000.jsonl")
+        val store = NotificationLogStore(file = file, maxRecords = 5000, maxBytes = 20 * 1024 * 1024)
+
+        val content = buildString {
+            for (i in 1..5000) {
+                append("{\"seq\":").append(i).append("}\n")
+            }
+        }
+        file.writeText(content, StandardCharsets.UTF_8)
+
+        val page = store.readRecentSummariesPage(limit = 500)
+        assertEquals(5000, page.totalCount)
+        assertEquals(500, page.summariesNewestFirst.size)
+        assertEquals("{\"seq\":5000}", page.summariesNewestFirst.first().rawJsonLine)
+        assertEquals("{\"seq\":4501}", page.summariesNewestFirst.last().rawJsonLine)
+
+        val exported = ByteArrayOutputStream()
+        store.exportTo(exported)
+        val exportedLines = exported.toString(StandardCharsets.UTF_8.name())
+            .lines()
+            .filter { it.isNotBlank() }
+        assertEquals(5000, exportedLines.size)
+        assertEquals("{\"seq\":1}", exportedLines.first())
+        assertEquals("{\"seq\":5000}", exportedLines.last())
     }
 
     @Test
@@ -209,6 +346,12 @@ class InspectorUnitTest {
         assertTrue(partial.text.contains("\"seq\":4"))
         assertTrue(partial.text.contains("\"seq\":5"))
         assertFalse(partial.text.contains("\"seq\":3"))
+
+        val singleTooLarge = store.buildSharePayload(maxShareBytes = 10)
+        assertTrue(singleTooLarge.truncated)
+        assertEquals(0, singleTooLarge.includedCount)
+        assertEquals(5, singleTooLarge.totalCount)
+        assertEquals("", singleTooLarge.text)
     }
 
     private object PureKotlinTestJsonEncoder : JsonEncoder {

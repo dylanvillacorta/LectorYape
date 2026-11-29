@@ -38,12 +38,16 @@ class InspectorNotificationListenerService : NotificationListenerService() {
         event: CaptureEvent,
         store: NotificationLogStore,
     ) {
-        val record = NotificationExtractor.extract(
-            context = applicationContext,
-            sbn = sbn,
-            evento = event,
-        )
-        val jsonLine = NotificationRecordSerializer.serialize(record)
-        store.appendAsync(jsonLine)
+        try {
+            val record = NotificationExtractor.extract(
+                context = applicationContext,
+                sbn = sbn,
+                evento = event,
+            )
+            val jsonLine = NotificationRecordSerializer.serialize(record)
+            store.appendAsync(jsonLine)
+        } catch (_: Throwable) {
+            // Nunca tumbar el NotificationListenerService ni impedir capturas futuras.
+        }
     }
 }
