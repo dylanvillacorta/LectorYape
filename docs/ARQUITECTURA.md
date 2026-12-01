@@ -42,12 +42,22 @@ probado sobre API 33.
 Presupuesto de memoria: **TOTAL PSS de 50 MB o menos** con la app en reposo y la UI cerrada, medido en el emulador en
 cada release. Con la UI abierta puede subir; al cerrarla se libera.
 
-### 3.2 Paquetes
+### 3.2 Módulos y paquetes
+
+Módulos Gradle en `android/`:
+
+| Módulo | Tipo | Responsabilidad |
+| :--- | :--- | :--- |
+| `:app` | Aplicación (`com.dylanvillacorta.lectoryape`) | Servicio lector de pagos, persistencia Room, publicador, latidos y UI |
+| `:esquemas` | Biblioteca (`com.dylanvillacorta.lectoryape.esquemas`) | Catálogo versionado de esquemas de notificación y reconocedor compartido entre `:app` e `:inspector` |
+| `:inspector` | Aplicación (`com.dylanvillacorta.lectoryape.inspector`) | App de diagnóstico sin permisos de red para capturar notificaciones reales en JSON Lines |
+
+Paquetes de `:app`:
 
 | Paquete | Responsabilidad | Puede usar |
 | :--- | :--- | :--- |
 | `keepalive` | Servicio en primer plano con notificación fija, `requestRebind`, receptor de `BOOT_COMPLETED`, solicitud de exención de batería | `data`, `sync` |
-| `listener` | `NotificationListenerService`: filtra Yape, extrae datos, guarda y cancela | `data` |
+| `listener` | `NotificationListenerService`: filtra Yape, reconoce esquemas, guarda y cancela | `data`, `:esquemas` |
 | `data` | Room: entidades, DAO, base, migraciones; configuración (URL, token, `device_id`) | — |
 | `sync` | WorkManager: publicador y limpieza diaria; bucle de latido que corre dentro del servicio en primer plano | `data`, `net` |
 | `net` | Cliente HTTP escrito a mano según el contrato (OkHttp + kotlinx-serialization) | — |
@@ -339,6 +349,28 @@ APK de diagnóstico separado (`LectorYape Inspector`, sin permisos de red) que c
 Lines) todas las notificaciones de todas las apps con sus metadatos, extras completos y `publicVersion`. En la Etapa 1,
 el usuario lo instaló manualmente en el teléfono, concedió acceso a notificaciones, realizó yapes reales (incluyendo con
 pantalla bloqueada), exportó el archivo `.jsonl` desde la app y lo desinstaló al terminar el diagnóstico.
+
+### Catálogo de esquemas de notificación
+
+Cada formato de notificación validado en equipo real queda registrado en el módulo `:esquemas` (`CatalogoEsquemas`) con
+un identificador versionado estable:
+
+| ID | Paquete | Título | Formato | Ejemplo (nombre inventado) | Campos extraídos | Validado | Origen de la muestra |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `YAPE_PAGO_CON_CODIGO_V1` | `com.bcp.innovacxion.yapeapp` | `Confirmación de Pago` | `<remitente> te envió un pago por S/ <monto>. El cód. de seguridad es: <codigo>` | `Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264` | `remitente`, `monto` (2 decimales), `codigo` | `2026-11-30` | 14 pagos reales capturados con `LectorYape Inspector` en Android 13 |
+
+Las notificaciones del paquete de Yape con texto que no encajan en ningún esquema del catálogo se clasifican como
+`PAQUETE_SIN_ESQUEMA` y se guardan igual en Room con `remitente` y `monto` nulos y su `texto_crudo` intacto para no
+perder ningún pago.
+
+**Procedimiento para agregar un esquema nuevo:**
+
+1. Capturar la notificación real en el teléfono usando `LectorYape Inspector` (`.jsonl`).
+2. Agregar el nuevo `EsquemaNotificacion` con un `id` en MAYÚSCULAS y versión nueva (por ejemplo `_V2` o nombre
+   específico del formato) en `CatalogoEsquemas` junto con sus pruebas unitarias en `:esquemas`.
+3. Documentar el esquema en la tabla de esta sección.
+4. **Inmutabilidad de versiones:** un esquema nunca se edita en sitio si cambia el formato; siempre se agrega una versión
+   nueva para conservar la trazabilidad de formatos anteriores.
 
 ## 8. Valores por defecto adoptados
 

@@ -349,10 +349,11 @@ class YapeNotificationListenerServiceTest {
                 original.procesar(sbn)
             }
 
+            val textoSimulado = "María Núñez te envió un pago por S/ 1,250.5. El cód. de seguridad es: 123"
             val salidaPosted = runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'María Núñez te envió un pago por S/ 1,250.5' " +
-                    "-t 'Yape!' $shellTag 'María Núñez te envió un pago por S/ 1,250.5' 2>&1"
+                "cmd notification post -S bigtext --bigtext '$textoSimulado' " +
+                    "-t 'Confirmación de Pago' $shellTag '$textoSimulado' 2>&1"
             )
             assertTrue(
                 "cmd notification post no debio fallar. Salida: $salidaPosted",
@@ -382,7 +383,7 @@ class YapeNotificationListenerServiceTest {
             assertEquals(sbn.postTime, pago.postTime)
             assertEquals("María Núñez", pago.remitente)
             assertEquals("1250.50", pago.monto)
-            assertEquals("Yape!\nMaría Núñez te envió un pago por S/ 1,250.5", pago.textoCrudo)
+            assertEquals("Confirmación de Pago\n$textoSimulado", pago.textoCrudo)
             assertEquals(EstadoPago.PENDIENTE, pago.estado)
             assertEquals(listOf(claveEsperada), clavesEncoladas.toList())
 
@@ -652,10 +653,11 @@ class YapeNotificationListenerServiceTest {
 
             // Desconectar y publicar la notificacion mientras el servicio esta destruido/desconectado.
             runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            val textoSimulado = "Carlos Ruiz te envió un pago por S/ 33.00. El cód. de seguridad es: 456"
             runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'Carlos Ruiz te envio S/ 33.00' " +
-                    "-t 'Yape!' $shellTag 'Carlos Ruiz te envio S/ 33.00' 2>&1"
+                "cmd notification post -S bigtext --bigtext '$textoSimulado' " +
+                    "-t 'Confirmación de Pago' $shellTag '$textoSimulado' 2>&1"
             )
             assertTrue(
                 "La notificacion ($shellTag) debe permanecer activa sin cancelar mientras el servicio no esta conectado",

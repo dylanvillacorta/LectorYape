@@ -22,4 +22,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "LectorYape"
 include(":app")
+include(":esquemas")
 include(":inspector")
