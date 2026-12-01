@@ -57,7 +57,7 @@ object LimpiadorNotificaciones {
     private fun tieneTextoVisible(value: CharSequence?): Boolean {
         if (value == null) return false
         return try {
-            value.toString().isNotBlank()
+            value.toString().trim().isNotEmpty()
         } catch (_: Exception) {
             false
         }

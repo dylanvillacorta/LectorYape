@@ -2,6 +2,7 @@ package com.dylanvillacorta.lectoryape.esquemas
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReconocedorNotificacionesTest {
@@ -30,7 +31,9 @@ class ReconocedorNotificacionesTest {
             CasoReal("Jorge Salc* te envió un pago por S/ 0.24. El cód. de seguridad es: 517", "Jorge Salc*", "0.24", "517"),
             CasoReal("Elena Ñaup* te envió un pago por S/ 1.5. El cód. de seguridad es: 206", "Elena Ñaup*", "1.50", "206"),
             CasoReal("Hugo Álv* te envió un pago por S/ 1. El cód. de seguridad es: 353", "Hugo Álv*", "1.00", "353"),
-            CasoReal("Diego Ram* te envió un pago por S/ 10.5. El cód. de seguridad es: 356", "Diego Ram*", "10.50", "356")
+            CasoReal("Diego Ram* te envió un pago por S/ 10.5. El cód. de seguridad es: 356", "Diego Ram*", "10.50", "356"),
+            CasoReal("Marta Rio* te envió un pago por S/ 1,250.5. El cód. de seguridad es: 120", "Marta Rio*", "1250.50", "120"),
+            CasoReal("Marta Rio* te envió un pago por S/ 12,345.67. El cód. de seguridad es: 890", "Marta Rio*", "12345.67", "890")
         )
 
         for (caso in ejemplos) {
@@ -50,59 +53,119 @@ class ReconocedorNotificacionesTest {
     }
 
     @Test
-    fun normalizaMontosTildesMilesYPrefiereBigText() {
-        val mayusculaAcentuada = ReconocedorNotificaciones.reconocer(
+    fun reconocePagoSinCodigoDeSeguridadYUsaElTextoMasCompleto() {
+        val sinCodigoConPunto = ReconocedorNotificaciones.reconocer(
             paquete = CatalogoEsquemas.PAQUETE_YAPE,
             titulo = "Confirmación de Pago",
-            texto = "ÁNGEL ÑAUP* te envió un pago por S/ 1,250.5. El cód. de seguridad es: 999",
-            textoLargo = "ÁNGEL ÑAUP* te envió un pago por S/ 1,250.5. El cód. de seguridad es: 999"
+            texto = "Marta Rio* te envió un pago por S/ 1.",
+            textoLargo = "Marta Rio* te envió un pago por S/ 1."
         )
-        assertEquals(CategoriaReconocimiento.RECONOCIDA, mayusculaAcentuada.categoria)
-        assertEquals("ÁNGEL ÑAUP*", mayusculaAcentuada.remitente)
-        assertEquals("1250.50", mayusculaAcentuada.monto)
-        assertEquals("999", mayusculaAcentuada.codigoSeguridad)
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, sinCodigoConPunto.categoria)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", sinCodigoConPunto.esquemaId)
+        assertEquals("Marta Rio*", sinCodigoConPunto.remitente)
+        assertEquals("1.00", sinCodigoConPunto.monto)
+        assertNull(sinCodigoConPunto.codigoSeguridad)
 
-        val conBigText = ReconocedorNotificaciones.reconocer(
+        val sinCodigoSinPunto = ReconocedorNotificaciones.reconocer(
             paquete = CatalogoEsquemas.PAQUETE_YAPE,
             titulo = "Confirmación de Pago",
-            texto = "María Núñez...",
-            textoLargo = "María Núñez te envió un pago por S/ 88.50. El cód. de seguridad es: 120"
-        )
-        assertEquals(CategoriaReconocimiento.RECONOCIDA, conBigText.categoria)
-        assertEquals("María Núñez", conBigText.remitente)
-        assertEquals("88.50", conBigText.monto)
-        assertEquals("120", conBigText.codigoSeguridad)
-        assertEquals(
-            "Confirmación de Pago\nMaría Núñez...\nMaría Núñez te envió un pago por S/ 88.50. El cód. de seguridad es: 120",
-            conBigText.textoCrudo
-        )
-
-        val bodegaConDigitos = ReconocedorNotificaciones.reconocer(
-            paquete = CatalogoEsquemas.PAQUETE_YAPE,
-            titulo = "Confirmación de Pago",
-            texto = "Bodega 24H te envió un pago por S/.40.5. El cód. de seguridad es: 007",
+            texto = "Marta Rio* te envió un pago por S/ 15",
             textoLargo = null
         )
-        assertEquals(CategoriaReconocimiento.RECONOCIDA, bodegaConDigitos.categoria)
-        assertEquals("Bodega 24H", bodegaConDigitos.remitente)
-        assertEquals("40.50", bodegaConDigitos.monto)
-        assertEquals("007", bodegaConDigitos.codigoSeguridad)
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, sinCodigoSinPunto.categoria)
+        assertEquals("Marta Rio*", sinCodigoSinPunto.remitente)
+        assertEquals("15.00", sinCodigoSinPunto.monto)
+        assertNull(sinCodigoSinPunto.codigoSeguridad)
+
+        // bigText mas completo que text
+        val bigTextMasCompleto = ReconocedorNotificaciones.reconocer(
+            paquete = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "María Núñez te envió un pago por S/ 88.50",
+            textoLargo = "María Núñez te envió un pago por S/ 88.50. El cód. de seguridad es: 120"
+        )
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, bigTextMasCompleto.categoria)
+        assertEquals("María Núñez", bigTextMasCompleto.remitente)
+        assertEquals("88.50", bigTextMasCompleto.monto)
+        assertEquals("120", bigTextMasCompleto.codigoSeguridad)
+
+        // text mas completo que bigText
+        val textMasCompleto = ReconocedorNotificaciones.reconocer(
+            paquete = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "María Núñez te envió un pago por S/ 88.50. El cód. de seguridad es: 120",
+            textoLargo = "María Núñez te envió un pago por S/ 88.50"
+        )
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, textMasCompleto.categoria)
+        assertEquals("María Núñez", textMasCompleto.remitente)
+        assertEquals("88.50", textMasCompleto.monto)
+        assertEquals("120", textMasCompleto.codigoSeguridad)
     }
 
     @Test
-    fun clasificaPaqueteSinEsquemaPreservandoTextoCrudo() {
-        val sinCodigoSeguridad = ReconocedorNotificaciones.reconocer(
+    fun soportaTildesEnesMayusculasApostrofoGuionEspaciosYSaltosDeLinea() {
+        val variantes = listOf(
+            "ÁNGEL ÑAUP* te envió un pago por S/ 1,250.5. El cód. de seguridad es: 999" to "ÁNGEL ÑAUP*",
+            "D'Angelo O'Connor-Ruiz* te envió un pago por S/ 20. El cód. de seguridad es: 007" to "D'Angelo O'Connor-Ruiz*",
+            "Jean-Luc L’Étoile* te envió un pago por S/ 35.5. El cód. de seguridad es: 321" to "Jean-Luc L’Étoile*",
+            "Ana María De La Cruz* te envió un pago por S/ 9.9. El cód. de seguridad es: 456" to "Ana María De La Cruz*",
+            "   Marta   Rio*   te   envió   un   pago   por   S/   10.00.   El   cód.   de   seguridad   es:   264   " to "Marta Rio*"
+        )
+        for ((texto, esperado) in variantes) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = texto,
+                textoLargo = null
+            )
+            assertEquals("Fallo para: $texto", CategoriaReconocimiento.RECONOCIDA, res.categoria)
+            assertEquals(esperado, res.remitente)
+        }
+
+        val bigTextConSaltos = ReconocedorNotificaciones.reconocer(
             paquete = CatalogoEsquemas.PAQUETE_YAPE,
             titulo = "Confirmación de Pago",
-            texto = "Marta Rio* te envió un pago por S/ 15.",
-            textoLargo = "Marta Rio* te envió un pago por S/ 15."
+            texto = "Bodega 24H...",
+            textoLargo = "Bodega 24H*\nte\u00A0envió un pago\r\npor S/.40.5.\nEl cód. de seguridad es: 007"
         )
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, sinCodigoSeguridad.categoria)
-        assertNull(sinCodigoSeguridad.esquemaId)
-        assertNull(sinCodigoSeguridad.remitente)
-        assertNull(sinCodigoSeguridad.monto)
-        assertNull(sinCodigoSeguridad.codigoSeguridad)
-        assertEquals("Confirmación de Pago\nMarta Rio* te envió un pago por S/ 15.", sinCodigoSeguridad.textoCrudo)
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, bigTextConSaltos.categoria)
+        assertEquals("Bodega 24H*", bigTextConSaltos.remitente)
+        assertEquals("40.50", bigTextConSaltos.monto)
+        assertEquals("007", bigTextConSaltos.codigoSeguridad)
+    }
+
+    @Test
+    fun rechazaMontosInvalidosNegativosAbsurdosOTituloComoRemitente() {
+        val invalidos = listOf(
+            "Marta Rio* te envió un pago por S/ 0. El cód. de seguridad es: 264",
+            "Marta Rio* te envió un pago por S/ 0.00. El cód. de seguridad es: 264",
+            "Marta Rio* te envió un pago por S/ 1.234. El cód. de seguridad es: 264",
+            "Marta Rio* te envió un pago por S/ 1.234",
+            "Marta Rio* te envió un pago por S/ -10.00. El cód. de seguridad es: 264",
+            "Marta Rio* te envió un pago por S/ 10,000,000,000.00. El cód. de seguridad es: 264",
+            "Marta Rio* te envió un pago por S/ 999999999999.99. El cód. de seguridad es: 264",
+            "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 12",
+            "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 1234",
+            "te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+            "Confirmación de Pago te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+            "Confirmacion de Pago te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+            "Aprovecha 50% de descuento hoy"
+        )
+
+        for (texto in invalidos) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = texto,
+                textoLargo = null
+            )
+            assertEquals("Debio ser PAQUETE_SIN_ESQUEMA para: $texto", CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, res.categoria)
+            assertNull(res.esquemaId)
+            assertNull(res.remitente)
+            assertNull(res.monto)
+            assertNull(res.codigoSeguridad)
+            assertEquals("Confirmación de Pago\n$texto", res.textoCrudo)
+        }
 
         val otroTitulo = ReconocedorNotificaciones.reconocer(
             paquete = CatalogoEsquemas.PAQUETE_YAPE,
@@ -113,35 +176,6 @@ class ReconocedorNotificacionesTest {
         assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, otroTitulo.categoria)
         assertNull(otroTitulo.remitente)
         assertNull(otroTitulo.monto)
-
-        val tresDecimales = ReconocedorNotificaciones.reconocer(
-            paquete = CatalogoEsquemas.PAQUETE_YAPE,
-            titulo = "Confirmación de Pago",
-            texto = "Marta Rio* te envió un pago por S/ 10.123. El cód. de seguridad es: 264",
-            textoLargo = null
-        )
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, tresDecimales.categoria)
-        assertNull(tresDecimales.remitente)
-        assertNull(tresDecimales.monto)
-
-        val montoCero = ReconocedorNotificaciones.reconocer(
-            paquete = CatalogoEsquemas.PAQUETE_YAPE,
-            titulo = "Confirmación de Pago",
-            texto = "Marta Rio* te envió un pago por S/ 0. El cód. de seguridad es: 264",
-            textoLargo = null
-        )
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, montoCero.categoria)
-        assertNull(montoCero.remitente)
-        assertNull(montoCero.monto)
-
-        val promo = ReconocedorNotificaciones.reconocer(
-            paquete = CatalogoEsquemas.PAQUETE_YAPE,
-            titulo = "Confirmación de Pago",
-            texto = "Aprovecha 50% de descuento hoy",
-            textoLargo = null
-        )
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, promo.categoria)
-        assertEquals("Confirmación de Pago\nAprovecha 50% de descuento hoy", promo.textoCrudo)
     }
 
     @Test
@@ -160,7 +194,7 @@ class ReconocedorNotificacionesTest {
             paquete = CatalogoEsquemas.PAQUETE_YAPE,
             titulo = null,
             texto = "   ",
-            textoLargo = null,
+            textoLargo = " \n\t ",
             esResumenDeGrupo = false
         )
         assertEquals(CategoriaReconocimiento.VACIA, vacia.categoria)
@@ -186,17 +220,55 @@ class ReconocedorNotificacionesTest {
         assertEquals(CategoriaReconocimiento.OTRO_PAQUETE, paqueteNulo.categoria)
     }
 
-    @Test
-    fun toleraEntradasMuyLargasYCharSequenceDefectuoso() {
-        val textoLargo = "Detalle extenso " + "A".repeat(12_000)
+    @Test(timeout = 2000)
+    fun toleraEntradasEnormes100KbControlesCharSequenceRotoYSinRetrocesoCatastrofico() {
+        val cienKb = "Detalle extenso " + "A".repeat(102_400)
         val muyLargo = ReconocedorNotificaciones.reconocer(
             paquete = CatalogoEsquemas.PAQUETE_YAPE,
             titulo = "Confirmación de Pago",
             texto = "Resumen corto",
-            textoLargo = textoLargo
+            textoLargo = cienKb
         )
         assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, muyLargo.categoria)
-        assertEquals("Confirmación de Pago\nResumen corto\n$textoLargo", muyLargo.textoCrudo)
+        assertEquals("Confirmación de Pago\nResumen corto\n$cienKb", muyLargo.textoCrudo)
+
+        // Entradas con caracteres de control (incluyendo NUL, BEL, ESC, DEL, C1)
+        val conControles = ReconocedorNotificaciones.reconocer(
+            paquete = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "Marta\u0000Rio*\u0007\u001B te envió un pago por S/ 10.00\u007F\u0085\u009F",
+            textoLargo = null
+        )
+        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, conControles.categoria)
+
+        val soloControl = ReconocedorNotificaciones.reconocer(
+            paquete = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = null,
+            texto = "\u0000\u0007\u001B\u007F\u0085\u009F",
+            textoLargo = null
+        )
+        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, soloControl.categoria)
+
+        // Cadenas disenadas para provocar retroceso catastrofico en regex mal disenados
+        val inicioMs = System.currentTimeMillis()
+        val trampas = listOf(
+            "A ".repeat(50_000) + "te envió un pago por S/ 10.00",
+            "Marta Rio* te envió un pago por S/ " + "123,".repeat(25_000) + "X",
+            "Marta Rio* te envió un pago por S/ " + "9".repeat(102_400) + "!",
+            "Marta Rio* te envió un pago por S/ 10.00" + " ".repeat(102_400) + "X",
+            "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: " + "1".repeat(102_400)
+        )
+        for (trampa in trampas) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = trampa,
+                textoLargo = null
+            )
+            assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, res.categoria)
+        }
+        val duracionMs = System.currentTimeMillis() - inicioMs
+        assertTrue("Posible retroceso catastrofico: tardo ${duracionMs}ms", duracionMs < 1500)
 
         val charSequenceRoto = object : CharSequence {
             override val length: Int = 4

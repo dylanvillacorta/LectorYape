@@ -357,7 +357,7 @@ un identificador versionado estable:
 
 | ID | Paquete | Título | Formato | Ejemplo (nombre inventado) | Campos extraídos | Validado | Origen de la muestra |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `YAPE_PAGO_CON_CODIGO_V1` | `com.bcp.innovacxion.yapeapp` | `Confirmación de Pago` | `<remitente> te envió un pago por S/ <monto>. El cód. de seguridad es: <codigo>` | `Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264` | `remitente`, `monto` (2 decimales), `codigo` | `2026-11-30` | 14 pagos reales capturados con `LectorYape Inspector` en Android 13 |
+| `YAPE_PAGO_CON_CODIGO_V1` | `com.bcp.innovacxion.yapeapp` | `Confirmación de Pago` | `<remitente> te envió un pago por S/ <monto>[. El cód. de seguridad es: <codigo>]` | `Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264` | `remitente`, `monto` (2 decimales), `codigo` (3 dígitos, opcional) | `2026-11-30` | 14 pagos reales capturados con `LectorYape Inspector` en Android 13 |
 
 Las notificaciones del paquete de Yape con texto que no encajan en ningún esquema del catálogo se clasifican como
 `PAQUETE_SIN_ESQUEMA` y se guardan igual en Room con `remitente` y `monto` nulos y su `texto_crudo` intacto para no
