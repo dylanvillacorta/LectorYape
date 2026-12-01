@@ -9,6 +9,70 @@ class ParserPagoYapeTest {
     private val parser = ParserPagoYape()
 
     @Test
+    fun parseaFormatoRealDeYapeValidadoEnEtapa1() {
+        val ejemplos = listOf(
+            Triple("Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264", "Marta Rio*", "0.10"),
+            Triple("Jorge Salc* te envió un pago por S/ 0.24. El cód. de seguridad es: 517", "Jorge Salc*", "0.24"),
+            Triple("Elena Ñaup* te envió un pago por S/ 1.5. El cód. de seguridad es: 206", "Elena Ñaup*", "1.50"),
+            Triple("Hugo Álv* te envió un pago por S/ 1. El cód. de seguridad es: 353", "Hugo Álv*", "1.00"),
+            Triple("Diego Ram* te envió un pago por S/ 10.5. El cód. de seguridad es: 356", "Diego Ram*", "10.50")
+        )
+
+        for ((texto, remitenteEsperado, montoEsperado) in ejemplos) {
+            val res = parser.parsear(
+                title = "Confirmación de Pago",
+                text = texto,
+                bigText = texto
+            )
+            assertEquals("Remitente para: $texto", remitenteEsperado, res.remitente)
+            assertEquals("Monto para: $texto", montoEsperado, res.monto)
+            assertEquals("Confirmación de Pago\n$texto", res.textoCrudo)
+        }
+
+        val mayusculaAcentuada = parser.parsear(
+            title = "Confirmación de Pago",
+            text = "ÁNGEL ÑAUP* te envió un pago por S/ 1,250.5. El cód. de seguridad es: 999",
+            bigText = "ÁNGEL ÑAUP* te envió un pago por S/ 1,250.5. El cód. de seguridad es: 999"
+        )
+        assertEquals("ÁNGEL ÑAUP*", mayusculaAcentuada.remitente)
+        assertEquals("1250.50", mayusculaAcentuada.monto)
+
+        val sinCodigoSeguridad = parser.parsear(
+            title = "Confirmación de Pago",
+            text = "Marta Rio* te envió un pago por S/ 15.",
+            bigText = "Marta Rio* te envió un pago por S/ 15."
+        )
+        assertEquals("Marta Rio*", sinCodigoSeguridad.remitente)
+        assertEquals("15.00", sinCodigoSeguridad.monto)
+        assertEquals("Confirmación de Pago\nMarta Rio* te envió un pago por S/ 15.", sinCodigoSeguridad.textoCrudo)
+
+        val soloTituloConfirmacion = parser.parsear(
+            title = "Confirmación de Pago",
+            text = "Contenido no reconocido",
+            bigText = null
+        )
+        assertNull(soloTituloConfirmacion.remitente)
+        assertNull(soloTituloConfirmacion.monto)
+        assertEquals("Confirmación de Pago\nContenido no reconocido", soloTituloConfirmacion.textoCrudo)
+
+        val tresDecimalesFormatoReal = parser.parsear(
+            title = "Confirmación de Pago",
+            text = "Marta Rio* te envió un pago por S/ 10.123. El cód. de seguridad es: 264",
+            bigText = null
+        )
+        assertNull(tresDecimalesFormatoReal.remitente)
+        assertNull(tresDecimalesFormatoReal.monto)
+
+        val montoCeroFormatoReal = parser.parsear(
+            title = "Confirmación de Pago",
+            text = "Marta Rio* te envió un pago por S/ 0. El cód. de seguridad es: 264",
+            bigText = null
+        )
+        assertNull(montoCeroFormatoReal.remitente)
+        assertNull(montoCeroFormatoReal.monto)
+    }
+
+    @Test
     fun parseaVariantesPrincipalesDeYape() {
         val caso1 = parser.parsear(
             title = "Yape!",

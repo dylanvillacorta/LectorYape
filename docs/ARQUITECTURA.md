@@ -60,16 +60,19 @@ cada release. Con la UI abierta puede subir; al cerrarla se libera.
 1. Llega una notificación a `onNotificationPosted`.
 2. Si el paquete no es el de Yape, se ignora sin tocarla (WhatsApp y cualquier otra app quedan intactas). En la build
    de debug también se acepta `com.android.shell`, para simular pagos con `adb shell cmd notification post`.
-3. Se extraen `key`, `id`, `postTime`, título, texto, texto expandido (`EXTRA_BIG_TEXT`) y el texto crudo completo; se
+3. Se ignoran sin guardar, sin cancelar y sin tocar las notificaciones de resumen de grupo (`FLAG_GROUP_SUMMARY`, como
+   el `ranker_group` automático de Android) y las notificaciones sin título, texto ni `EXTRA_BIG_TEXT`, registrando
+   `OMITIDA` en Logcat.
+4. Se extraen `key`, `id`, `postTime`, título, texto, texto expandido (`EXTRA_BIG_TEXT`) y el texto crudo completo; se
    intenta obtener remitente y monto (si no se puede, quedan nulos y el texto crudo se guarda igual).
-4. Se calcula la clave de idempotencia (3.4) y se inserta en Room con estado `pendiente`. Si la clave ya existe, se
+5. Se calcula la clave de idempotencia (3.4) y se inserta en Room con estado `pendiente`. Si la clave ya existe, se
    considera guardada.
-5. **Solo tras confirmar el guardado** se llama a `cancelNotification(key)`. Nunca `cancelAllNotifications()`: podría
+6. **Solo tras confirmar el guardado** se llama a `cancelNotification(key)`. Nunca `cancelAllNotifications()`: podría
    borrar una notificación que llega en ese instante.
-6. Se encola el publicador (3.6).
+7. Se encola el publicador (3.6).
 
 Red de seguridad: en `onListenerConnected` se recorre `getActiveNotifications()` y se procesa lo acumulado con el
-mismo flujo; la clave evita duplicados.
+mismo flujo (incluyendo el filtro de resúmenes de grupo); la clave evita duplicados.
 
 ### 3.4 Identificador y clave de idempotencia
 
@@ -307,22 +310,35 @@ por lo que hay después.
 - Tokens: ver 4.2. El token de la app vive cifrado en el teléfono (3.9).
 - El compose de producción no publica puertos del servidor en el host.
 
-## 7. Por validar en el equipo real (Etapa 1, manual)
+## 7. Validación en el equipo real (Etapa 1, manual)
 
-Solo el usuario puede validarlo, instalando a mano una build de debug en el teléfono de producción:
+Validación realizada en el teléfono de producción (Android 13) mediante `LectorYape Inspector` (B17) sobre 14 pagos
+reales:
 
-- Nombre exacto del paquete de Yape (se lee en Logcat; no se da por supuesto).
-- Que remitente y monto lleguen completos con la pantalla bloqueada. Si llegan censurados: revisar `publicVersion` y la
-  privacidad de notificaciones de Yape.
-- Formato exacto de título y texto, para el parser de remitente y monto y para simular pagos en el emulador.
+- **Paquete confirmado:** `com.bcp.innovacxion.yapeapp`.
+- **Metadatos:** canal `default_notification_channel`, estilo `android.app.Notification$BigTextStyle`, flags `16`
+  (`AUTO_CANCEL`), `visibility = 0`, `category` nula, `tag` nulo y sin `publicVersion`.
+- **Pantalla bloqueada:** el texto llega completo y sin censura.
+- **Formato exacto:**
+  - `android.title`: `Confirmación de Pago`
+  - `android.text` y `android.bigText` (idénticos): `<Nombre IniApellido*> te envió un pago por S/ <monto>. El cód. de seguridad es: <NNN>`
+  - Ejemplos representativos (nombres inventados):
+    - `Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264`
+    - `Jorge Salc* te envió un pago por S/ 0.24. El cód. de seguridad es: 517`
+    - `Elena Ñaup* te envió un pago por S/ 1.5. El cód. de seguridad es: 206`
+    - `Hugo Álv* te envió un pago por S/ 1. El cód. de seguridad es: 353`
+    - `Diego Ram* te envió un pago por S/ 10.5. El cód. de seguridad es: 356`
+  - El remitente incluye el nombre y el inicio del apellido recortado por Yape con un asterisco final (`*`), y el monto
+    llega con 0, 1 o 2 decimales sin ceros de relleno.
+- **Resumen de grupo automático:** Android publica una notificación adicional del mismo paquete con `tag = ranker_group`,
+  `id = 2147483647`, `flags = 1792` (incluye `FLAG_GROUP_SUMMARY`), sin título ni texto. No es un pago y el listener la
+  ignora sin guardar ni cancelar.
 
-Hasta entonces, el filtro de paquete y el parser se implementan configurables y probados con textos de ejemplo.
-
-Para facilitar esta validación sin depender de Logcat ni modificar `LectorYape`, el módulo `android/inspector` genera un
+Para facilitar esta validación sin depender de Logcat ni modificar `LectorYape`, el módulo `android/inspector` generó un
 APK de diagnóstico separado (`LectorYape Inspector`, sin permisos de red) que captura en almacenamiento interno (JSON
 Lines) todas las notificaciones de todas las apps con sus metadatos, extras completos y `publicVersion`. En la Etapa 1,
-el usuario lo instala manualmente en el teléfono, concede acceso a notificaciones, realiza yapes reales (incluyendo con
-pantalla bloqueada), exporta o comparte el archivo `.jsonl` desde la app y lo desinstala al terminar el diagnóstico.
+el usuario lo instaló manualmente en el teléfono, concedió acceso a notificaciones, realizó yapes reales (incluyendo con
+pantalla bloqueada), exportó el archivo `.jsonl` desde la app y lo desinstaló al terminar el diagnóstico.
 
 ## 8. Valores por defecto adoptados
 

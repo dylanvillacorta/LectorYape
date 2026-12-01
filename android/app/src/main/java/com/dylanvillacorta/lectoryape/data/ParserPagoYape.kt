@@ -100,11 +100,15 @@ class ParserPagoYape(
         private val ESPACIOS_MULTIPLES = Regex("\\s+")
         private val PREFIJO_YAPE = Regex("^(?:¡?Yape!?)\\s+", RegexOption.IGNORE_CASE)
 
-        private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M}\\p{N} .,'&-]{0,80}?)"
+        private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M}\\p{N} .,'&*-]{0,80}?)"
         private const val GRUPO_MONTO = "(?<monto>(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?)(?!\\.\\d)(?![\\d,])"
         private const val MONEDA_SOLES = "[Ss]/\\.?\\s*"
 
         val PATRONES_POR_DEFECTO: List<Regex> = listOf(
+            Regex(
+                "^(?:¡?Yape!?\\s+)?$GRUPO_REMITENTE\\s+te\\s+envi[oó]\\s+un\\s+pago\\s+por\\s+$MONEDA_SOLES$GRUPO_MONTO(?:\\s*[.!])?(?:\\s+El\\s+c[oó]d\\.?\\s+de\\s+seguridad\\s+es:\\s*\\d+(?:\\s*[.!])?)?$",
+                RegexOption.IGNORE_CASE
+            ),
             Regex(
                 "^(?:¡?Yape!?\\s+)?$GRUPO_REMITENTE\\s+te\\s+(?:envi[oó]|yape[oó])\\s+(?:un\\s+(?:pago|yapeo)\\s+por\\s+)?$MONEDA_SOLES$GRUPO_MONTO(?:\\s*[.!])?$",
                 RegexOption.IGNORE_CASE

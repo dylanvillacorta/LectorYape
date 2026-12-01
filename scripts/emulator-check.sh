@@ -470,15 +470,16 @@ simular_rafaga() {
   local prefijo="$1"
   local cantidad="$2"
   local base_monto="$3"
-  local i monto remitente tag texto
+  local i monto remitente codigo tag texto
   for ((i = 1; i <= cantidad; i++)); do
     monto="$(printf '%d.%02d' $((base_monto + (i % 90))) $(( (i * 17) % 100 )))"
-    remitente="Cliente ${prefijo} ${i}"
-    texto="${remitente} te envió un pago por S/ ${monto}"
+    remitente="Cliente ${prefijo} ${i}*"
+    codigo="$(printf '%03d' $(( (i * 73 + 100) % 900 + 100 )))"
+    texto="${remitente} te envió un pago por S/ ${monto}. El cód. de seguridad es: ${codigo}"
     tag="sim-${prefijo}-${i}-$(date +%s)"
     bash "${ROOT_DIR}/scripts/simular-pago.sh" \
       -s "${EMU_SERIAL}" \
-      -t "Yape!" \
+      -t "Confirmación de Pago" \
       -m "${texto}" \
       -b "${texto}" \
       --tag "${tag}" >/dev/null
@@ -527,8 +528,17 @@ for idx, p in enumerate(todos, start=1):
     if clave in claves:
         raise RuntimeError(f"Clave duplicada: {clave}")
     claves.add(clave)
+    remitente = p.get("remitente")
+    monto = p.get("monto")
+    texto_crudo = p.get("texto_crudo") or ""
+    if not remitente:
+        raise RuntimeError(f"Pago seq={seq} llego con remitente nulo/vacio: {p}")
+    if not monto:
+        raise RuntimeError(f"Pago seq={seq} llego con monto nulo/vacio: {p}")
+    if "Confirmación de Pago" not in texto_crudo or "te envió un pago por S/" not in texto_crudo or "El cód. de seguridad es:" not in texto_crudo:
+        raise RuntimeError(f"Pago seq={seq} con texto_crudo inesperado o UTF-8 alterado: {texto_crudo!r}")
 
-print(f"OK total={len(todos)} seq=1..{esperado} sin_duplicados=true")
+print(f"OK total={len(todos)} seq=1..{esperado} sin_duplicados=true remitente_monto_utf8=ok")
 ' "${SERVER_HOST_URL}" "${TOKEN_LECTURA}" "${esperado_total}")"
   echo "${salida}"
 }

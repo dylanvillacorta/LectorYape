@@ -404,6 +404,131 @@ class YapeNotificationListenerServiceTest {
     }
 
     @Test
+    fun procesaFormatoRealDeYapeEIgnoraResumenDeGrupoVacio() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+
+        val shellTag = "yape-test-b18-${System.currentTimeMillis()}"
+        var procesadorOriginal: ProcesadorNotificacion? = null
+        var encoladorOriginal: EncoladorPublicacion? = null
+        var canceladorOriginal: ((String) -> Unit)? = null
+
+        try {
+            db.clearAllTables()
+
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El NotificationListenerService debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            val sbnCapturado = AtomicReference<StatusBarNotification?>(null)
+            val keysProcesadas = CopyOnWriteArrayList<String?>()
+            val keysCanceladas = CopyOnWriteArrayList<String>()
+
+            encoladorOriginal = servicioActivo.encoladorPublicacion
+            servicioActivo.encoladorPublicacion = EncoladorPublicacion { _ -> }
+
+            canceladorOriginal = servicioActivo.cancelador
+            servicioActivo.cancelador = { key ->
+                keysCanceladas.add(key)
+                canceladorOriginal!!.invoke(key)
+            }
+
+            val original = servicioActivo.procesador
+            procesadorOriginal = original
+            servicioActivo.procesador = ProcesadorNotificacion { sbn ->
+                keysProcesadas.add(sbn.key)
+                if (sbn.tag == shellTag) {
+                    sbnCapturado.compareAndSet(null, sbn)
+                }
+                original.procesar(sbn)
+            }
+
+            val textoReal = "Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264"
+            val salidaPosted = runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$textoReal' " +
+                    "-t 'Confirmación de Pago' $shellTag '$textoReal' 2>&1"
+            )
+            assertTrue(
+                "cmd notification post no debio fallar. Salida: $salidaPosted",
+                !salidaPosted.contains("Error", ignoreCase = true) &&
+                    !salidaPosted.contains("Unknown", ignoreCase = true)
+            )
+
+            assertTrue(
+                "La notificacion real ($shellTag) debio cancelarse tras guardarse en Room",
+                esperarCondicion(timeoutMs = 10000) {
+                    sbnCapturado.get() != null && !notificacionShellActiva(uiAutomation, shellTag)
+                }
+            )
+
+            // Enviar resumen de grupo vacio (como el ranker_group que publica Android para Yape).
+            val notifResumen = Notification.Builder(targetContext, "test-group")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setGroup("ranker_group")
+                .setGroupSummary(true)
+                .build()
+            assertTrue(
+                "La notificacion de prueba debe tener FLAG_GROUP_SUMMARY",
+                (notifResumen.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            )
+            @Suppress("DEPRECATION")
+            val sbnResumen = StatusBarNotification(
+                "com.bcp.innovacxion.yapeapp",
+                "com.bcp.innovacxion.yapeapp",
+                Int.MAX_VALUE,
+                "ranker_group",
+                android.os.Process.myUid(),
+                0,
+                0,
+                notifResumen,
+                android.os.Process.myUserHandle(),
+                System.currentTimeMillis()
+            )
+            servicioActivo.onNotificationPosted(sbnResumen)
+            Thread.sleep(500)
+
+            val pendientes = runBlocking { dao.obtenerPorEstadoOrdenado() }
+            assertEquals(1, pendientes.size)
+            val pago = pendientes.first()
+            assertEquals("Marta Rio*", pago.remitente)
+            assertEquals("0.10", pago.monto)
+            assertEquals("Confirmación de Pago\n$textoReal", pago.textoCrudo)
+            assertFalse(
+                "El resumen de grupo no debe llegar al procesador",
+                keysProcesadas.contains(sbnResumen.key)
+            )
+            assertFalse(
+                "El resumen de grupo no debe cancelarse",
+                keysCanceladas.contains(sbnResumen.key)
+            )
+        } finally {
+            YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
+                procesadorOriginal?.let { servicio.procesador = it }
+                encoladorOriginal?.let { servicio.encoladorPublicacion = it }
+                canceladorOriginal?.let { servicio.cancelador = it }
+            }
+            limpiarNotificacionesShellSiQuedan(shellTag)
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
     fun errorDeRoomDevuelveFallidoYNoCancelaNotificacion() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val uiAutomation = instrumentation.uiAutomation
