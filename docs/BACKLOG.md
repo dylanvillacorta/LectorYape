@@ -83,5 +83,11 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   integración en `ProcesadorPagoRoom` y `YapeNotificationListenerService`, registro del id de esquema o
   `PAQUETE_SIN_ESQUEMA` en Logcat, filtro de resúmenes de grupo (`FLAG_GROUP_SUMMARY`) y notificaciones vacías sin
   guardar ni cancelar, `scripts/simular-pago.sh`, `scripts/emulator-check.sh` y `docs/ARQUITECTURA.md`. Dep.: B17.
+- [x] **B19 — Inspector v0.2.0: reconocimiento con el catálogo de esquemas.** Versión propia en
+  `android/inspector/VERSION` (`0.2.0`), integración de `:esquemas` (`ReconocedorNotificaciones`, `CatalogoEsquemas`) en
+  captura (`POSTED`, `ACTIVA_AL_CONECTAR`) y lectura en memoria de registros antiguos, etiquetas accesibles y colores por
+  categoría en la lista, filtros (`Todas`, `Solo Yape`, `Solo sin esquema`), contadores por categoría de Yape, bloque de
+  resumen en `DetailActivity`, `<queries>` (`MAIN`/`LAUNCHER`) para `app_name` en Android 11+, pruebas unitarias y
+  verificación en emulador. Dep.: B18.
 
 Al completar B16: preparar `release/v0.1.0` (AGENTS.md §3 y §8) y presentar la Puerta de producción (G1).

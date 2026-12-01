@@ -49,6 +49,7 @@ data class CapturedNotification(
     val pantallaBloqueada: Boolean?,
     val pantallaEncendida: Boolean?,
     val notification: NotificationDetails?,
+    val reconocimiento: RegistroReconocimiento? = null,
 )
 
 interface JsonEncoder {
@@ -129,6 +130,23 @@ object NotificationRecordSerializer {
         map["pantalla_bloqueada"] = record.pantallaBloqueada
         map["pantalla_encendida"] = record.pantallaEncendida
         map["notification"] = record.notification?.let { detailsToMap(it, includePublicVersion = true) }
+        record.reconocimiento?.let { rec ->
+            map["reconocimiento"] = reconocimientoToMap(rec)
+        }
+        return map
+    }
+
+    private fun reconocimientoToMap(rec: RegistroReconocimiento): Map<String, Any?> {
+        val map = LinkedHashMap<String, Any?>()
+        map["categoria"] = rec.categoria.name
+        map["esquema_id"] = rec.esquemaId
+        map["remitente"] = rec.remitente
+        map["monto"] = rec.monto
+        map["codigo_seguridad"] = rec.codigoSeguridad
+        map["version"] = rec.version
+        if (rec.error != null) {
+            map["error"] = rec.error
+        }
         return map
     }
 
