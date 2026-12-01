@@ -11,7 +11,10 @@
     <string name="settings_unavailable">No se pudieron abrir los ajustes de acceso a notificaciones.</string>
     <string name="records_count">Registros capturados: %1$d</string>
     <string name="records_count_capped">Registros capturados: %1$d (mostrando los %2$d mas recientes)</string>
+    <string name="records_count_filtered">Registros capturados: %1$d (filtro: %2$d)</string>
+    <string name="records_count_filtered_capped">Registros capturados: %1$d (filtro: %2$d, mostrando los %3$d mas recientes)</string>
     <string name="yape_stats">Yape en archivo: %1$d reconocidas · %2$d sin esquema · %3$d ignoradas</string>
+    <string name="yape_stats_with_errors">Yape en archivo: %1$d reconocidas · %2$d sin esquema · %3$d ignoradas · %4$d errores</string>
 
     <string name="filter_all">Todas</string>
     <string name="filter_yape">Solo Yape</string>
@@ -46,4 +49,5 @@
     <string name="detail_remitente">Remitente: %1$s</string>
     <string name="detail_monto">Monto: %1$s</string>
     <string name="detail_codigo">Codigo: %1$s</string>
+    <string name="detail_error">Error: %1$s</string>
 </resources>

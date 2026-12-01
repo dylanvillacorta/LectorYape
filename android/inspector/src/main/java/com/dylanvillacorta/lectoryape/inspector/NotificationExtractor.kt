@@ -17,21 +17,15 @@ import android.os.Build
 import android.os.PowerManager
 import android.service.notification.StatusBarNotification
 import android.util.SparseArray
+import com.dylanvillacorta.lectoryape.esquemas.ReconocedorNotificaciones
+import com.dylanvillacorta.lectoryape.esquemas.Reconocimiento
 
 object NotificationExtractor {
     private const val MAX_NON_TEXT_LENGTH = 500
     private const val MAX_BUNDLE_DEPTH = 6
 
-    fun extract(
-        context: Context,
-        sbn: StatusBarNotification,
-        evento: CaptureEvent,
-        nowMs: Long = System.currentTimeMillis(),
-        versionInspector: String = BuildConfig.VERSION_NAME,
-        permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
-    ): CapturedNotification {
-        val packageName = safeRead { sbn.packageName }
-        val appName = safeRead {
+    internal fun resolveAppName(context: Context, packageName: String?): String? {
+        return safeRead {
             if (packageName.isNullOrBlank()) {
                 null
             } else {
@@ -45,6 +39,20 @@ object NotificationExtractor {
                 pm.getApplicationLabel(appInfo).toString()
             }
         }
+    }
+
+    fun extract(
+        context: Context,
+        sbn: StatusBarNotification,
+        evento: CaptureEvent,
+        nowMs: Long = System.currentTimeMillis(),
+        versionInspector: String = BuildConfig.VERSION_NAME,
+        permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
+        evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
+            ReconocedorNotificaciones::reconocer,
+    ): CapturedNotification {
+        val packageName = safeRead { sbn.packageName }
+        val appName = resolveAppName(context, packageName)
         val opPkg = safeRead {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 sbn.opPkg
@@ -70,6 +78,7 @@ object NotificationExtractor {
                 esResumenDeGrupo = notificationDetails?.isGroupSummary == true,
                 versionInspector = versionInspector,
                 permitirShell = permitirShell,
+                evaluador = evaluador,
             )
         } else {
             null

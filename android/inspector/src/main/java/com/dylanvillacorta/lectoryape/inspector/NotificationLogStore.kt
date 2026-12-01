@@ -1,7 +1,8 @@
 package com.dylanvillacorta.lectoryape.inspector
 
 import android.content.Context
-import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
+import com.dylanvillacorta.lectoryape.esquemas.ReconocedorNotificaciones
+import com.dylanvillacorta.lectoryape.esquemas.Reconocimiento
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -35,6 +36,7 @@ data class RecentRecordsPage(
     val summariesNewestFirst: List<RecordSummary>,
     val totalCount: Int,
     val contadoresYape: ContadoresYape = ContadoresYape(0, 0, 0),
+    val filteredTotalCount: Int = summariesNewestFirst.size,
 )
 
 data class SharePayload(
@@ -155,13 +157,22 @@ class NotificationLogStore(
         limit: Int = DEFAULT_UI_MAX_RECORDS,
         filtro: FiltroLista = FiltroLista.TODAS,
         permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
+        evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
+            ReconocedorNotificaciones::reconocer,
     ): RecentRecordsPage {
         val clampedLimit = limit.coerceAtLeast(1)
         val recentFilteredOldestFirst = ArrayDeque<RecordSummary>(clampedLimit)
         var total = 0
+        var filteredTotal = 0
         var reconocidas = 0
         var sinEsquema = 0
         var ignoradas = 0
+        var errores = 0
+        val postedByKey = HashMap<NotifKey, RegistroReconocimiento>()
+        val countedYapeKeys = HashSet<NotifKey>()
+        val unresolvedRemovedKeys = HashSet<NotifKey>()
+        var hasOutOfOrderPosted = false
+
         synchronized(this) {
             ensureInitializedAndSanitized()
             if (file.exists()) {
@@ -170,19 +181,93 @@ class NotificationLogStore(
                         val line = reader.readLine() ?: break
                         if (line.isBlank()) continue
                         total++
-                        val summary = parseSummary(line, permitirShell)
-                        when (summary.reconocimiento.categoria) {
-                            CategoriaReconocimiento.RECONOCIDA -> reconocidas++
-                            CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA -> sinEsquema++
-                            CategoriaReconocimiento.RESUMEN_DE_GRUPO,
-                            CategoriaReconocimiento.VACIA -> ignoradas++
-                            CategoriaReconocimiento.OTRO_PAQUETE -> Unit
+                        val parsed = parseLine(
+                            line = line,
+                            permitirShell = permitirShell,
+                            evaluador = evaluador,
+                            postedByKey = postedByKey,
+                        )
+                        val summary = parsed.summary
+                        val notifKey = parsed.notifKey
+                        if (summary.evento == CaptureEvent.REMOVED.name) {
+                            if (notifKey != null && parsed.resolvedFromPosted == false) {
+                                unresolvedRemovedKeys.add(notifKey)
+                            }
+                        } else {
+                            if (summary.evento == CaptureEvent.POSTED.name && notifKey != null) {
+                                postedByKey[notifKey] = summary.reconocimiento
+                                if (notifKey in unresolvedRemovedKeys) {
+                                    hasOutOfOrderPosted = true
+                                }
+                            }
+                            if (summary.evento == CaptureEvent.POSTED.name ||
+                                summary.evento == CaptureEvent.ACTIVA_AL_CONECTAR.name
+                            ) {
+                                val shouldCount = notifKey == null || countedYapeKeys.add(notifKey)
+                                if (shouldCount) {
+                                    when (summary.reconocimiento.categoria) {
+                                        CategoriaInspector.RECONOCIDA -> reconocidas++
+                                        CategoriaInspector.PAQUETE_SIN_ESQUEMA -> sinEsquema++
+                                        CategoriaInspector.RESUMEN_DE_GRUPO,
+                                        CategoriaInspector.VACIA -> ignoradas++
+                                        CategoriaInspector.ERROR_RECONOCIMIENTO ->
+                                            if (InspectorReconocimiento.esDeYape(
+                                                    summary.reconocimiento.categoria,
+                                                    parsed.rawPackageName,
+                                                    permitirShell,
+                                                )
+                                            ) {
+                                                errores++
+                                            }
+                                        CategoriaInspector.OTRO_PAQUETE -> Unit
+                                    }
+                                }
+                            }
                         }
-                        if (InspectorReconocimiento.cumpleFiltro(summary.reconocimiento.categoria, filtro)) {
+
+                        if (InspectorReconocimiento.cumpleFiltro(
+                                summary.reconocimiento.categoria,
+                                filtro,
+                                parsed.rawPackageName,
+                                permitirShell,
+                            )
+                        ) {
+                            filteredTotal++
                             if (recentFilteredOldestFirst.size == clampedLimit) {
                                 recentFilteredOldestFirst.removeFirst()
                             }
                             recentFilteredOldestFirst.addLast(summary)
+                        }
+                    }
+                }
+
+                if (hasOutOfOrderPosted) {
+                    recentFilteredOldestFirst.clear()
+                    filteredTotal = 0
+                    BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isBlank()) continue
+                            val parsed = parseLine(
+                                line = line,
+                                permitirShell = permitirShell,
+                                evaluador = evaluador,
+                                postedByKey = postedByKey,
+                            )
+                            val summary = parsed.summary
+                            if (InspectorReconocimiento.cumpleFiltro(
+                                    summary.reconocimiento.categoria,
+                                    filtro,
+                                    parsed.rawPackageName,
+                                    permitirShell,
+                                )
+                            ) {
+                                filteredTotal++
+                                if (recentFilteredOldestFirst.size == clampedLimit) {
+                                    recentFilteredOldestFirst.removeFirst()
+                                }
+                                recentFilteredOldestFirst.addLast(summary)
+                            }
                         }
                     }
                 }
@@ -201,7 +286,9 @@ class NotificationLogStore(
                 reconocidas = reconocidas,
                 sinEsquema = sinEsquema,
                 ignoradas = ignoradas,
+                errores = errores,
             ),
+            filteredTotalCount = filteredTotal,
         )
     }
 
@@ -383,12 +470,33 @@ class NotificationLogStore(
         tempFile.delete()
     }
 
-    private fun parseSummary(line: String, permitirShell: Boolean): RecordSummary {
+    private data class NotifKey(val key: String, val postTimeMs: Long)
+
+    private data class ParsedLine(
+        val summary: RecordSummary,
+        val rawPackageName: String?,
+        val notifKey: NotifKey?,
+        val resolvedFromPosted: Boolean,
+    )
+
+    private fun extractNotifKey(obj: JSONObject): NotifKey? {
+        val key = InspectorReconocimiento.optNullableString(obj, "key") ?: return null
+        val postTimeMs = (obj.opt("post_time_ms") as? Number)?.toLong() ?: return null
+        return NotifKey(key, postTimeMs)
+    }
+
+    private fun parseLine(
+        line: String,
+        permitirShell: Boolean,
+        evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento,
+        postedByKey: Map<NotifKey, RegistroReconocimiento>,
+    ): ParsedLine {
         return try {
             val obj = JSONObject(line)
             val evento = obj.optString("evento", "?")
             val capturadoEnIso = obj.optString("capturado_en_iso", "")
-            val packageName = InspectorReconocimiento.optNullableString(obj, "package_name") ?: "(sin paquete)"
+            val rawPackageName = InspectorReconocimiento.optNullableString(obj, "package_name")
+            val packageName = rawPackageName ?: "(sin paquete)"
             val appName = InspectorReconocimiento.optNullableString(obj, "app_name")
             val notifObj = obj.optJSONObject("notification")
             val extrasObj = notifObj?.optJSONObject("extras")
@@ -396,29 +504,49 @@ class NotificationLogStore(
             val textoLargo = InspectorReconocimiento.optNullableString(extrasObj, "android.bigText")
             val texto = InspectorReconocimiento.optNullableString(extrasObj, "android.text")
             val textoVisible = textoLargo ?: texto ?: title
-            val reconocimiento = InspectorReconocimiento.desdeJson(obj, permitirShell = permitirShell)
-            RecordSummary(
-                rawJsonLine = line,
-                evento = evento,
-                capturadoEnIso = capturadoEnIso,
-                packageName = packageName,
-                appName = appName,
-                title = title,
-                textoVisible = textoVisible,
-                reconocimiento = reconocimiento,
+            val notifKey = extractNotifKey(obj)
+            val postedRec = if (evento == CaptureEvent.REMOVED.name && notifKey != null) {
+                postedByKey[notifKey]
+            } else {
+                null
+            }
+            val reconocimiento = postedRec ?: InspectorReconocimiento.desdeJson(
+                obj = obj,
+                permitirShell = permitirShell,
+                evaluador = evaluador,
+            )
+            ParsedLine(
+                summary = RecordSummary(
+                    rawJsonLine = line,
+                    evento = evento,
+                    capturadoEnIso = capturadoEnIso,
+                    packageName = packageName,
+                    appName = appName,
+                    title = title,
+                    textoVisible = textoVisible,
+                    reconocimiento = reconocimiento,
+                ),
+                rawPackageName = rawPackageName,
+                notifKey = notifKey,
+                resolvedFromPosted = postedRec != null,
             )
         } catch (_: Throwable) {
-            RecordSummary(
-                rawJsonLine = line,
-                evento = "?",
-                capturadoEnIso = "",
-                packageName = "(linea invalida)",
-                appName = null,
-                title = null,
-                textoVisible = null,
-                reconocimiento = RegistroReconocimiento(
-                    categoria = CategoriaReconocimiento.OTRO_PAQUETE,
+            ParsedLine(
+                summary = RecordSummary(
+                    rawJsonLine = line,
+                    evento = "?",
+                    capturadoEnIso = "",
+                    packageName = "(linea invalida)",
+                    appName = null,
+                    title = null,
+                    textoVisible = null,
+                    reconocimiento = RegistroReconocimiento(
+                        categoria = CategoriaInspector.OTRO_PAQUETE,
+                    ),
                 ),
+                rawPackageName = null,
+                notifKey = null,
+                resolvedFromPosted = false,
             )
         }
     }

@@ -144,6 +144,9 @@ object NotificationRecordSerializer {
         map["monto"] = rec.monto
         map["codigo_seguridad"] = rec.codigoSeguridad
         map["version"] = rec.version
+        if (rec.error != null) {
+            map["error"] = rec.error
+        }
         return map
     }
 

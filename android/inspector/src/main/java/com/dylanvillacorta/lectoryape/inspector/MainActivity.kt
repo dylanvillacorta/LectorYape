@@ -83,6 +83,13 @@ class MainActivity : Activity() {
                 } else {
                     putExtra(DetailActivity.EXTRA_RAW_JSON, item.rawJsonLine)
                 }
+                putExtra(DetailActivity.EXTRA_RESOLVED_CATEGORIA, item.reconocimiento.categoria.name)
+                putExtra(DetailActivity.EXTRA_RESOLVED_ESQUEMA_ID, item.reconocimiento.esquemaId)
+                putExtra(DetailActivity.EXTRA_RESOLVED_REMITENTE, item.reconocimiento.remitente)
+                putExtra(DetailActivity.EXTRA_RESOLVED_MONTO, item.reconocimiento.monto)
+                putExtra(DetailActivity.EXTRA_RESOLVED_CODIGO, item.reconocimiento.codigoSeguridad)
+                putExtra(DetailActivity.EXTRA_RESOLVED_VERSION, item.reconocimiento.version)
+                putExtra(DetailActivity.EXTRA_RESOLVED_ERROR, item.reconocimiento.error)
             }
             startActivity(intent)
         }
@@ -168,6 +175,7 @@ class MainActivity : Activity() {
         )
         for ((button, filtro) in mapping) {
             val selected = filtro == filtroActual
+            button.isSelected = selected
             button.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
             button.alpha = if (selected) 1.0f else 0.6f
         }
@@ -196,25 +204,49 @@ class MainActivity : Activity() {
                     filtro = filtro,
                 )
                 runOnUiThread {
-                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if (isFinishing || isDestroyed || filtro != filtroActual) return@runOnUiThread
                     items.clear()
                     items.addAll(page.summariesNewestFirst)
                     adapter.notifyDataSetChanged()
-                    txtCount.text = if (page.totalCount > page.summariesNewestFirst.size && filtro == FiltroLista.TODAS) {
+                    txtCount.text = when {
+                        filtro == FiltroLista.TODAS && page.totalCount > page.summariesNewestFirst.size ->
+                            getString(
+                                R.string.records_count_capped,
+                                page.totalCount,
+                                page.summariesNewestFirst.size,
+                            )
+                        filtro != FiltroLista.TODAS && page.filteredTotalCount > page.summariesNewestFirst.size ->
+                            getString(
+                                R.string.records_count_filtered_capped,
+                                page.totalCount,
+                                page.filteredTotalCount,
+                                page.summariesNewestFirst.size,
+                            )
+                        filtro != FiltroLista.TODAS ->
+                            getString(
+                                R.string.records_count_filtered,
+                                page.totalCount,
+                                page.filteredTotalCount,
+                            )
+                        else ->
+                            getString(R.string.records_count, page.totalCount)
+                    }
+                    txtYapeStats.text = if (page.contadoresYape.errores > 0) {
                         getString(
-                            R.string.records_count_capped,
-                            page.totalCount,
-                            page.summariesNewestFirst.size,
+                            R.string.yape_stats_with_errors,
+                            page.contadoresYape.reconocidas,
+                            page.contadoresYape.sinEsquema,
+                            page.contadoresYape.ignoradas,
+                            page.contadoresYape.errores,
                         )
                     } else {
-                        getString(R.string.records_count, page.totalCount)
+                        getString(
+                            R.string.yape_stats,
+                            page.contadoresYape.reconocidas,
+                            page.contadoresYape.sinEsquema,
+                            page.contadoresYape.ignoradas,
+                        )
                     }
-                    txtYapeStats.text = getString(
-                        R.string.yape_stats,
-                        page.contadoresYape.reconocidas,
-                        page.contadoresYape.sinEsquema,
-                        page.contadoresYape.ignoradas,
-                    )
                     if (page.summariesNewestFirst.isEmpty()) {
                         txtEmpty.setText(if (page.totalCount == 0) R.string.empty_list else R.string.empty_filtered)
                         txtEmpty.visibility = View.VISIBLE
@@ -222,6 +254,8 @@ class MainActivity : Activity() {
                         txtEmpty.visibility = View.GONE
                     }
                 }
+            } catch (_: Throwable) {
+                // Nunca tumbar la lista ante errores inesperados de lectura.
             } finally {
                 reloadInFlight.set(false)
                 if (reloadQueued.getAndSet(false)) {
@@ -369,13 +403,23 @@ class MainActivity : Activity() {
             }
 
             val item = getItem(position) ?: return view
+            val limaTime = formatDisplayTime(item.capturadoEnIso)
+            val appDisplay = if (item.appName != null) {
+                "${item.appName} (${item.packageName})"
+            } else {
+                item.packageName
+            }
             val presentacion = InspectorReconocimiento.presentarFila(
                 reconocimiento = item.reconocimiento,
                 title = item.title,
                 textoVisible = item.textoVisible,
+                evento = item.evento,
+                appDisplay = appDisplay,
+                tiempoDisplay = limaTime,
             )
 
             view.setBackgroundColor(presentacion.fondoColor)
+            view.contentDescription = presentacion.contentDescription
             if (presentacion.etiqueta != null) {
                 holder.txtCategoria.visibility = View.VISIBLE
                 holder.txtCategoria.text = presentacion.etiqueta
@@ -384,13 +428,8 @@ class MainActivity : Activity() {
                 holder.txtCategoria.visibility = View.GONE
             }
 
-            val limaTime = formatDisplayTime(item.capturadoEnIso)
             holder.txtHeader.text = "$limaTime · ${item.evento}"
-            holder.txtApp.text = if (item.appName != null) {
-                "${item.appName} (${item.packageName})"
-            } else {
-                item.packageName
-            }
+            holder.txtApp.text = appDisplay
             holder.txtTitle.text = presentacion.detalle
             return view
         }

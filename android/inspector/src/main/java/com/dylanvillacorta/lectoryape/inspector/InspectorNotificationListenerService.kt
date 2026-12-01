@@ -2,8 +2,13 @@ package com.dylanvillacorta.lectoryape.inspector
 
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import com.dylanvillacorta.lectoryape.esquemas.ReconocedorNotificaciones
+import com.dylanvillacorta.lectoryape.esquemas.Reconocimiento
 
 class InspectorNotificationListenerService : NotificationListenerService() {
+
+    internal var evaluadorReconocimiento: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
+        ReconocedorNotificaciones::reconocer
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -43,6 +48,7 @@ class InspectorNotificationListenerService : NotificationListenerService() {
                 context = applicationContext,
                 sbn = sbn,
                 evento = event,
+                evaluador = evaluadorReconocimiento,
             )
             val jsonLine = NotificationRecordSerializer.serialize(record)
             store.appendAsync(jsonLine)

@@ -3,9 +3,13 @@ package com.dylanvillacorta.lectoryape.inspector
 import android.app.Notification
 import android.app.Person
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Typeface
 import android.graphics.drawable.Icon
+import android.os.Build
 import android.os.Bundle
 import android.os.Parcel
 import android.os.Parcelable
@@ -19,14 +23,18 @@ import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
+import com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.charset.StandardCharsets
 
 @RunWith(AndroidJUnit4::class)
 class InspectorInstrumentedTest {
@@ -255,10 +263,10 @@ class InspectorInstrumentedTest {
         assertEquals(1, allPage.contadoresYape.ignoradas)
 
         // Newest first
-        assertEquals(CategoriaReconocimiento.OTRO_PAQUETE, allPage.summariesNewestFirst[0].reconocimiento.categoria)
-        assertEquals(CategoriaReconocimiento.RESUMEN_DE_GRUPO, allPage.summariesNewestFirst[1].reconocimiento.categoria)
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, allPage.summariesNewestFirst[2].reconocimiento.categoria)
-        assertEquals(CategoriaReconocimiento.RECONOCIDA, allPage.summariesNewestFirst[3].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.OTRO_PAQUETE, allPage.summariesNewestFirst[0].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.RESUMEN_DE_GRUPO, allPage.summariesNewestFirst[1].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.PAQUETE_SIN_ESQUEMA, allPage.summariesNewestFirst[2].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.RECONOCIDA, allPage.summariesNewestFirst[3].reconocimiento.categoria)
         assertEquals("YAPE_PAGO_CON_CODIGO_V1", allPage.summariesNewestFirst[3].reconocimiento.esquemaId)
         assertEquals("1.50", allPage.summariesNewestFirst[3].reconocimiento.monto)
 
@@ -267,10 +275,272 @@ class InspectorInstrumentedTest {
 
         val onlyUnmatched = store.readRecentSummariesPage(limit = 500, filtro = FiltroLista.SOLO_SIN_ESQUEMA, permitirShell = false)
         assertEquals(1, onlyUnmatched.summariesNewestFirst.size)
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, onlyUnmatched.summariesNewestFirst[0].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.PAQUETE_SIN_ESQUEMA, onlyUnmatched.summariesNewestFirst[0].reconocimiento.categoria)
 
         // Archivo intacto (sin reescribir)
         assertEquals(originalContent, testFile.readText())
         testFile.delete()
+    }
+
+    @Test
+    fun logStore_removedInheritsPostedCategoryAndIsExcludedFromUniqueYapeCounters() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val testFile = File(context.filesDir, "test_removed_dedup_b19.jsonl")
+        testFile.delete()
+
+        val lines = listOf(
+            // Pago 1: POSTED reconocida + ACTIVA_AL_CONECTAR duplicada + REMOVED correspondiente (con extras vacios)
+            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:00:00-05:00","post_time_ms":1000,"key":"0|yape|1","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264"}},"reconocimiento":{"categoria":"RECONOCIDA","esquema_id":"YAPE_PAGO_CON_CODIGO_V1","remitente":"Marta Rio*","monto":"1.50","codigo_seguridad":"264","version":"0.2.0"}}""",
+            """{"evento":"ACTIVA_AL_CONECTAR","capturado_en_iso":"2026-11-30T10:00:01-05:00","post_time_ms":1000,"key":"0|yape|1","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264"}},"reconocimiento":{"categoria":"RECONOCIDA","esquema_id":"YAPE_PAGO_CON_CODIGO_V1","remitente":"Marta Rio*","monto":"1.50","codigo_seguridad":"264","version":"0.2.0"}}""",
+            """{"evento":"REMOVED","capturado_en_iso":"2026-11-30T10:00:02-05:00","post_time_ms":1000,"key":"0|yape|1","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{}}}""",
+            // Pago 2: REMOVED huerfano (sin POSTED en archivo) -> se evalua en memoria
+            """{"evento":"REMOVED","capturado_en_iso":"2026-11-30T10:01:00-05:00","post_time_ms":2000,"key":"0|yape|2","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Hugo Álv* te envió un pago por S/ 2. El cód. de seguridad es: 353"}}}""",
+            // Pago 3: ACTIVA_AL_CONECTAR sin POSTED previo (debe contarse una vez)
+            """{"evento":"ACTIVA_AL_CONECTAR","capturado_en_iso":"2026-11-30T10:02:00-05:00","post_time_ms":3000,"key":"0|yape|3","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Yape","android.text":"Formato nuevo sin esquema"}}}""",
+        )
+        testFile.writeText(lines.joinToString("\n") + "\n")
+
+        val store = NotificationLogStore(file = testFile)
+        val page = store.readRecentSummariesPage(limit = 500, filtro = FiltroLista.TODAS, permitirShell = false)
+
+        assertEquals(5, page.totalCount)
+        assertEquals(1, page.contadoresYape.reconocidas)
+        assertEquals(1, page.contadoresYape.sinEsquema)
+        assertEquals(0, page.contadoresYape.ignoradas)
+
+        // Newest first: index 2 es el REMOVED de Pago 1 (heredo RECONOCIDA del POSTED aunque sus extras estaban vacios)
+        val removedConPosted = page.summariesNewestFirst[2]
+        assertEquals(CaptureEvent.REMOVED.name, removedConPosted.evento)
+        assertEquals(CategoriaInspector.RECONOCIDA, removedConPosted.reconocimiento.categoria)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", removedConPosted.reconocimiento.esquemaId)
+
+        val presRemoved = InspectorReconocimiento.presentarFila(
+            reconocimiento = removedConPosted.reconocimiento,
+            title = removedConPosted.title,
+            textoVisible = removedConPosted.textoVisible,
+            evento = removedConPosted.evento,
+        )
+        assertNotEquals(0xFFE8F5E9.toInt(), presRemoved.fondoColor)
+        assertNotEquals(0xFFFFF3CD.toInt(), presRemoved.fondoColor)
+        assertTrue(presRemoved.etiqueta?.contains("RECONOCIDA") == true)
+
+        // Pago 2 REMOVED sin POSTED: evaluado en memoria como RECONOCIDA, tampoco colorea como pago nuevo
+        val removedSinPosted = page.summariesNewestFirst[1]
+        assertEquals(CategoriaInspector.RECONOCIDA, removedSinPosted.reconocimiento.categoria)
+        val presOrphan = InspectorReconocimiento.presentarFila(
+            reconocimiento = removedSinPosted.reconocimiento,
+            title = removedSinPosted.title,
+            textoVisible = removedSinPosted.textoVisible,
+            evento = removedSinPosted.evento,
+        )
+        assertNotEquals(0xFFE8F5E9.toInt(), presOrphan.fondoColor)
+        testFile.delete()
+    }
+
+    @Test
+    fun logStore_andExtractor_captureRecognizerExceptionWithoutCrashing() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val testFile = File(context.filesDir, "test_error_rec_b19.jsonl")
+        testFile.delete()
+
+        val rec = InspectorReconocimiento.reconocer(
+            packageName = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "Marta Rio* te envió un pago por S/ 1.5.",
+            textoLargo = null,
+            esResumenDeGrupo = false,
+            versionInspector = "0.2.0",
+            permitirShell = false,
+            evaluador = { _, _, _, _, _ -> throw RuntimeException("error simulado " + "z".repeat(400)) },
+        )
+        assertEquals(CategoriaInspector.ERROR_RECONOCIMIENTO, rec.categoria)
+        assertNotNull(rec.error)
+        assertTrue(rec.error!!.length <= InspectorReconocimiento.MAX_ERROR_LENGTH)
+
+        val captured = CapturedNotification(
+            evento = CaptureEvent.POSTED,
+            capturadoEnMs = 1_764_384_000_000L,
+            postTimeMs = 1_764_384_000_000L,
+            packageName = CatalogoEsquemas.PAQUETE_YAPE,
+            appName = "Yape",
+            opPkg = CatalogoEsquemas.PAQUETE_YAPE,
+            key = "0|yape|err",
+            id = 77,
+            tag = null,
+            groupKey = null,
+            overrideGroupKey = null,
+            isOngoing = false,
+            isClearable = true,
+            isGroup = false,
+            userId = "UserHandle{0}",
+            pantallaBloqueada = false,
+            pantallaEncendida = true,
+            notification = null,
+            reconocimiento = rec,
+        )
+        val jsonLine = NotificationRecordSerializer.serialize(captured)
+        val store = NotificationLogStore(file = testFile)
+        store.appendSync(jsonLine)
+
+        // Tambien probar excepcion al evaluar un registro legacy sin reconocimiento al leer la lista
+        store.appendSync(
+            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:05:00-05:00","post_time_ms":5000,"key":"0|yape|leg_err","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Hola"}}}"""
+        )
+
+        val page = store.readRecentSummariesPage(
+            limit = 500,
+            filtro = FiltroLista.TODAS,
+            permitirShell = false,
+            evaluador = { _, _, _, _, _ -> throw IllegalArgumentException("fallo al leer lista") },
+        )
+        assertEquals(2, page.totalCount)
+        assertEquals(2, page.contadoresYape.errores)
+        assertEquals(CategoriaInspector.ERROR_RECONOCIMIENTO, page.summariesNewestFirst[0].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.ERROR_RECONOCIMIENTO, page.summariesNewestFirst[1].reconocimiento.categoria)
+        testFile.delete()
+    }
+
+    @Test
+    fun mainActivity_5000MixedRecords_switchesFiltersCappedAt500WithContentDescriptions() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val store = NotificationLogStore.getInstance(context)
+        store.clearSync()
+
+        // 5000 registros mezclados:
+        // 1..1000: Yape RECONOCIDA (POSTED)
+        // 1001..1600: Yape PAQUETE_SIN_ESQUEMA (POSTED)
+        // 1601..2000: Yape REMOVED de los primeros 400 (no cuentan como pagos nuevos)
+        // 2001..2200: Yape RESUMEN_DE_GRUPO (POSTED)
+        // 2201..5000: OTRO_PAQUETE (POSTED)
+        val logFile = File(context.filesDir, NotificationLogStore.FILE_NAME)
+        val bulk = buildString {
+            for (i in 1..1000) {
+                append(
+                    """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:00:00-05:00","post_time_ms":${10000 + i},"key":"0|yape|$i","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264"}},"reconocimiento":{"categoria":"RECONOCIDA","esquema_id":"YAPE_PAGO_CON_CODIGO_V1","remitente":"Marta Rio*","monto":"1.50","codigo_seguridad":"264","version":"0.2.0"}}"""
+                ).append('\n')
+            }
+            for (i in 1001..1600) {
+                append(
+                    """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:01:00-05:00","post_time_ms":${10000 + i},"key":"0|yape|$i","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Yape","android.text":"Sin esquema #$i"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}"""
+                ).append('\n')
+            }
+            for (i in 1..400) {
+                append(
+                    """{"evento":"REMOVED","capturado_en_iso":"2026-11-30T10:02:00-05:00","post_time_ms":${10000 + i},"key":"0|yape|$i","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{}}}"""
+                ).append('\n')
+            }
+            for (i in 2001..2200) {
+                append(
+                    """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:03:00-05:00","post_time_ms":${10000 + i},"key":"0|yape|$i","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":true,"extras":{}},"reconocimiento":{"categoria":"RESUMEN_DE_GRUPO","version":"0.2.0"}}"""
+                ).append('\n')
+            }
+            for (i in 2201..5000) {
+                append(
+                    """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:04:00-05:00","post_time_ms":${10000 + i},"key":"0|other|$i","package_name":"com.example.app","app_name":"App","notification":{"is_group_summary":false,"extras":{"android.title":"Msg #$i"}},"reconocimiento":{"categoria":"OTRO_PAQUETE","version":"0.2.0"}}"""
+                ).append('\n')
+            }
+        }
+        logFile.writeText(bulk)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            // 1. Filtro TODAS: 500 de 5000 y contadores exactos (1000, 600, 200)
+            waitUntil(scenario) { activity ->
+                val countText = activity.findViewById<TextView>(R.id.txtCount).text.toString()
+                val statsText = activity.findViewById<TextView>(R.id.txtYapeStats).text.toString()
+                val listView = activity.findViewById<ListView>(R.id.listRecords)
+                countText.contains("5000") &&
+                    statsText.contains("1000 reconocidas") &&
+                    statsText.contains("600 sin esquema") &&
+                    statsText.contains("200 ignoradas") &&
+                    listView.adapter.count == 500
+            }
+
+            // Verificar contentDescription en primera fila visible
+            scenario.onActivity { activity ->
+                val listView = activity.findViewById<ListView>(R.id.listRecords)
+                val rowView = listView.adapter.getView(0, null, listView)
+                assertFalse(rowView.contentDescription.isNullOrBlank())
+                assertTrue(rowView.contentDescription.toString().contains("Msg #5000"))
+            }
+
+            // 2. Cambiar a SOLO_YAPE: limite 500 filas visibles
+            scenario.onActivity { activity ->
+                activity.findViewById<Button>(R.id.btnFilterYape).performClick()
+            }
+            waitUntil(scenario) { activity ->
+                val listView = activity.findViewById<ListView>(R.id.listRecords)
+                val countText = activity.findViewById<TextView>(R.id.txtCount).text.toString()
+                listView.adapter.count == 500 &&
+                    countText.contains("2200") &&
+                    (listView.adapter.getItem(0) as RecordSummary).reconocimiento.categoria != CategoriaInspector.OTRO_PAQUETE
+            }
+
+            // 3. Cambiar a SOLO_SIN_ESQUEMA: limite 500 de 600 filas visibles
+            scenario.onActivity { activity ->
+                activity.findViewById<Button>(R.id.btnFilterSinEsquema).performClick()
+            }
+            waitUntil(scenario) { activity ->
+                val listView = activity.findViewById<ListView>(R.id.listRecords)
+                val countText = activity.findViewById<TextView>(R.id.txtCount).text.toString()
+                listView.adapter.count == 500 &&
+                    countText.contains("600") &&
+                    (listView.adapter.getItem(0) as RecordSummary).reconocimiento.categoria == CategoriaInspector.PAQUETE_SIN_ESQUEMA &&
+                    (listView.adapter.getItem(0) as RecordSummary).textoVisible == "Sin esquema #1600"
+            }
+
+            // Verificar JSONL exportado valido
+            val exported = ByteArrayOutputStream()
+            store.exportTo(exported)
+            val exportedLines = exported.toString(StandardCharsets.UTF_8.name())
+                .lines()
+                .filter { it.isNotBlank() }
+            assertEquals(5000, exportedLines.size)
+            val firstObj = JSONObject(exportedLines.first())
+            assertTrue(firstObj.has("reconocimiento"))
+            assertEquals("RECONOCIDA", firstObj.getJSONObject("reconocimiento").getString("categoria"))
+        }
+        store.clearSync()
+    }
+
+    @Test
+    fun resolveAppName_systemAppWithLauncher_returnsNonNullOnApi33() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val pm = context.packageManager
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(launcherIntent, 0)
+        }
+        val systemLauncherPkg = resolved
+            .mapNotNull { it.activityInfo?.applicationInfo }
+            .firstOrNull { appInfo ->
+                appInfo.packageName != context.packageName &&
+                    (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            }?.packageName
+        assertNotNull("Debe existir al menos una app del sistema con lanzador en el emulador", systemLauncherPkg)
+
+        val appName = NotificationExtractor.resolveAppName(context, systemLauncherPkg)
+        assertNotNull("app_name no debe ser nulo para $systemLauncherPkg", appName)
+        assertTrue(appName!!.isNotBlank())
+    }
+
+    private fun waitUntil(
+        scenario: ActivityScenario<MainActivity>,
+        timeoutMs: Long = 8000L,
+        predicate: (MainActivity) -> Boolean,
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var satisfied = false
+        while (System.currentTimeMillis() < deadline && !satisfied) {
+            scenario.onActivity { activity ->
+                if (predicate(activity)) {
+                    satisfied = true
+                }
+            }
+            if (!satisfied) Thread.sleep(100)
+        }
+        assertTrue("No se cumplio la condicion dentro de ${timeoutMs}ms", satisfied)
     }
 }

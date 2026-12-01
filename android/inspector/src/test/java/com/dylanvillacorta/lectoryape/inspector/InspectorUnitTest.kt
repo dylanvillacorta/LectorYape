@@ -1,7 +1,6 @@
 package com.dylanvillacorta.lectoryape.inspector
 
 import com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas
-import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -367,7 +366,7 @@ class InspectorUnitTest {
             versionInspector = "0.2.0",
             permitirShell = false,
         )
-        assertEquals(CategoriaReconocimiento.RECONOCIDA, reconocimiento.categoria)
+        assertEquals(CategoriaInspector.RECONOCIDA, reconocimiento.categoria)
         assertEquals("YAPE_PAGO_CON_CODIGO_V1", reconocimiento.esquemaId)
         assertEquals("Marta Rio*", reconocimiento.remitente)
         assertEquals("1.50", reconocimiento.monto)
@@ -424,7 +423,7 @@ class InspectorUnitTest {
             versionInspector = "0.2.0",
             permitirShell = true,
         )
-        assertEquals(CategoriaReconocimiento.RECONOCIDA, enDebug.categoria)
+        assertEquals(CategoriaInspector.RECONOCIDA, enDebug.categoria)
         assertEquals("YAPE_PAGO_CON_CODIGO_V1", enDebug.esquemaId)
 
         val enRelease = InspectorReconocimiento.reconocer(
@@ -436,15 +435,64 @@ class InspectorUnitTest {
             versionInspector = "0.2.0",
             permitirShell = false,
         )
-        assertEquals(CategoriaReconocimiento.OTRO_PAQUETE, enRelease.categoria)
+        assertEquals(CategoriaInspector.OTRO_PAQUETE, enRelease.categoria)
         assertNull(enRelease.esquemaId)
     }
 
     @Test
-    fun presentarFila_mapsAllCategoriesToAccessibleLabelsDetailsAndColors() {
+    fun reconocer_exceptionInEvaluator_returnsErrorReconocimientoWithBoundedMessage() {
+        val longMsg = "fallo\ninesperado " + "x".repeat(500)
+        val rec = InspectorReconocimiento.reconocer(
+            packageName = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "Marta Rio* te envió un pago por S/ 1.5.",
+            textoLargo = null,
+            esResumenDeGrupo = false,
+            versionInspector = "0.2.0",
+            permitirShell = false,
+            evaluador = { _, _, _, _, _ -> throw IllegalStateException(longMsg) },
+        )
+
+        assertEquals(CategoriaInspector.ERROR_RECONOCIMIENTO, rec.categoria)
+        assertNull(rec.esquemaId)
+        assertEquals("0.2.0", rec.version)
+        val errMsg = rec.error
+        assertNotNull(errMsg)
+        assertTrue(errMsg!!.startsWith("IllegalStateException: fallo inesperado"))
+        assertTrue(errMsg.length <= InspectorReconocimiento.MAX_ERROR_LENGTH)
+        assertFalse(errMsg.contains('\n'))
+
+        val record = CapturedNotification(
+            evento = CaptureEvent.POSTED,
+            capturadoEnMs = 1_764_384_000_000L,
+            postTimeMs = 1_764_384_000_000L,
+            packageName = CatalogoEsquemas.PAQUETE_YAPE,
+            appName = "Yape",
+            opPkg = CatalogoEsquemas.PAQUETE_YAPE,
+            key = "0|yape|err",
+            id = 99,
+            tag = null,
+            groupKey = null,
+            overrideGroupKey = null,
+            isOngoing = false,
+            isClearable = true,
+            isGroup = false,
+            userId = "UserHandle{0}",
+            pantallaBloqueada = false,
+            pantallaEncendida = true,
+            notification = null,
+            reconocimiento = rec,
+        )
+        val encoded = NotificationRecordSerializer.serialize(record, PureKotlinTestJsonEncoder)
+        assertTrue(encoded.contains("\"categoria\":\"ERROR_RECONOCIMIENTO\""))
+        assertTrue(encoded.contains("\"error\":"))
+    }
+
+    @Test
+    fun presentarFila_mapsAllCategoriesToAccessibleLabelsDetailsColorsAndContrast() {
         val reconocida = InspectorReconocimiento.presentarFila(
             reconocimiento = RegistroReconocimiento(
-                categoria = CategoriaReconocimiento.RECONOCIDA,
+                categoria = CategoriaInspector.RECONOCIDA,
                 esquemaId = "YAPE_PAGO_CON_CODIGO_V1",
                 remitente = "Marta Rio*",
                 monto = "1.50",
@@ -453,26 +501,58 @@ class InspectorUnitTest {
             ),
             title = "Confirmación de Pago",
             textoVisible = "Marta Rio* te envió un pago por S/ 1.5.",
+            evento = "POSTED",
+            appDisplay = "Yape (com.bcp.innovacxion.yapeapp)",
+            tiempoDisplay = "10:00:00",
         )
         assertEquals("YAPE · RECONOCIDA · YAPE_PAGO_CON_CODIGO_V1", reconocida.etiqueta)
         assertEquals("Marta Rio* · S/ 1.50", reconocida.detalle)
         assertEquals(0xFFE8F5E9.toInt(), reconocida.fondoColor)
+        assertTrue(wcagContrastRatio(reconocida.etiquetaColor, reconocida.fondoColor) >= 4.5)
+        assertTrue(wcagContrastRatio(0xFF212121.toInt(), reconocida.fondoColor) >= 4.5)
+        assertTrue(wcagContrastRatio(0xFF444444.toInt(), reconocida.fondoColor) >= 4.5)
+        assertTrue(reconocida.contentDescription.contains("YAPE · RECONOCIDA · YAPE_PAGO_CON_CODIGO_V1"))
+        assertTrue(reconocida.contentDescription.contains("Marta Rio* · S/ 1.50"))
+
+        val removedReconocida = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaInspector.RECONOCIDA,
+                esquemaId = "YAPE_PAGO_CON_CODIGO_V1",
+                remitente = "Marta Rio*",
+                monto = "1.50",
+                codigoSeguridad = "264",
+                version = "0.2.0",
+            ),
+            title = "Confirmación de Pago",
+            textoVisible = "Marta Rio* te envió un pago por S/ 1.5.",
+            evento = "REMOVED",
+            appDisplay = "Yape (com.bcp.innovacxion.yapeapp)",
+            tiempoDisplay = "10:00:05",
+        )
+        assertEquals("YAPE · RECONOCIDA · YAPE_PAGO_CON_CODIGO_V1 (eliminada)", removedReconocida.etiqueta)
+        assertEquals(0xFFECEFF1.toInt(), removedReconocida.fondoColor)
+        assertTrue(wcagContrastRatio(removedReconocida.etiquetaColor, removedReconocida.fondoColor) >= 4.5)
+        assertTrue(removedReconocida.contentDescription.contains("REMOVED"))
 
         val sinEsquema = InspectorReconocimiento.presentarFila(
             reconocimiento = RegistroReconocimiento(
-                categoria = CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA,
+                categoria = CategoriaInspector.PAQUETE_SIN_ESQUEMA,
                 version = "0.2.0",
             ),
             title = "Yape",
             textoVisible = "Marta Rio* te yapeó S/ 5 desde otra billetera",
+            evento = "POSTED",
         )
         assertEquals("YAPE · SIN ESQUEMA", sinEsquema.etiqueta)
         assertEquals("Marta Rio* te yapeó S/ 5 desde otra billetera", sinEsquema.detalle)
         assertEquals(0xFFFFF3CD.toInt(), sinEsquema.fondoColor)
+        assertTrue(wcagContrastRatio(sinEsquema.etiquetaColor, sinEsquema.fondoColor) >= 4.5)
+        assertTrue(wcagContrastRatio(0xFF212121.toInt(), sinEsquema.fondoColor) >= 4.5)
+        assertTrue(wcagContrastRatio(0xFF444444.toInt(), sinEsquema.fondoColor) >= 4.5)
 
         val resumen = InspectorReconocimiento.presentarFila(
             reconocimiento = RegistroReconocimiento(
-                categoria = CategoriaReconocimiento.RESUMEN_DE_GRUPO,
+                categoria = CategoriaInspector.RESUMEN_DE_GRUPO,
                 version = "0.2.0",
             ),
             title = null,
@@ -480,10 +560,13 @@ class InspectorUnitTest {
         )
         assertEquals("YAPE · IGNORADA (resumen de grupo o vacía)", resumen.etiqueta)
         assertEquals(0xFFECEFF1.toInt(), resumen.fondoColor)
+        assertTrue(wcagContrastRatio(resumen.etiquetaColor, resumen.fondoColor) >= 4.5)
+        assertTrue(wcagContrastRatio(0xFF212121.toInt(), resumen.fondoColor) >= 4.5)
+        assertTrue(wcagContrastRatio(0xFF444444.toInt(), resumen.fondoColor) >= 4.5)
 
         val vacia = InspectorReconocimiento.presentarFila(
             reconocimiento = RegistroReconocimiento(
-                categoria = CategoriaReconocimiento.VACIA,
+                categoria = CategoriaInspector.VACIA,
                 version = "0.2.0",
             ),
             title = null,
@@ -492,29 +575,78 @@ class InspectorUnitTest {
         assertEquals("YAPE · IGNORADA (resumen de grupo o vacía)", vacia.etiqueta)
         assertEquals(0xFFECEFF1.toInt(), vacia.fondoColor)
 
+        val errorRec = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaInspector.ERROR_RECONOCIMIENTO,
+                version = "0.2.0",
+                error = "IllegalStateException: fallo",
+            ),
+            title = "Confirmación de Pago",
+            textoVisible = null,
+            evento = "POSTED",
+        )
+        assertEquals("ERROR DE RECONOCIMIENTO", errorRec.etiqueta)
+        assertEquals("IllegalStateException: fallo", errorRec.detalle)
+        assertEquals(0xFFFFF3CD.toInt(), errorRec.fondoColor)
+        assertTrue(wcagContrastRatio(errorRec.etiquetaColor, errorRec.fondoColor) >= 4.5)
+
         val otro = InspectorReconocimiento.presentarFila(
             reconocimiento = RegistroReconocimiento(
-                categoria = CategoriaReconocimiento.OTRO_PAQUETE,
+                categoria = CategoriaInspector.OTRO_PAQUETE,
                 version = "0.2.0",
             ),
             title = "Mensaje de WhatsApp",
             textoVisible = "Hola",
+            evento = "POSTED",
+            appDisplay = "WhatsApp (com.whatsapp)",
         )
         assertNull(otro.etiqueta)
         assertEquals("Mensaje de WhatsApp", otro.detalle)
         assertEquals(0x00000000, otro.fondoColor)
+        assertTrue(otro.contentDescription.contains("WhatsApp"))
+        assertTrue(otro.contentDescription.contains("Mensaje de WhatsApp"))
     }
 
     @Test
     fun cumpleFiltro_filtersCorrectlyByCategory() {
-        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.OTRO_PAQUETE, FiltroLista.TODAS))
-        assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.OTRO_PAQUETE, FiltroLista.SOLO_YAPE))
-        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.RECONOCIDA, FiltroLista.SOLO_YAPE))
-        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, FiltroLista.SOLO_YAPE))
-        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.RESUMEN_DE_GRUPO, FiltroLista.SOLO_YAPE))
-        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.VACIA, FiltroLista.SOLO_YAPE))
-        assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.RECONOCIDA, FiltroLista.SOLO_SIN_ESQUEMA))
-        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, FiltroLista.SOLO_SIN_ESQUEMA))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.OTRO_PAQUETE, FiltroLista.TODAS))
+        assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.OTRO_PAQUETE, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.RECONOCIDA, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.PAQUETE_SIN_ESQUEMA, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.RESUMEN_DE_GRUPO, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.VACIA, FiltroLista.SOLO_YAPE))
+        assertTrue(
+            InspectorReconocimiento.cumpleFiltro(
+                CategoriaInspector.ERROR_RECONOCIMIENTO,
+                FiltroLista.SOLO_YAPE,
+                packageName = CatalogoEsquemas.PAQUETE_YAPE,
+            )
+        )
+        assertFalse(
+            InspectorReconocimiento.cumpleFiltro(
+                CategoriaInspector.ERROR_RECONOCIMIENTO,
+                FiltroLista.SOLO_YAPE,
+                packageName = "com.whatsapp",
+            )
+        )
+        assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.RECONOCIDA, FiltroLista.SOLO_SIN_ESQUEMA))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.PAQUETE_SIN_ESQUEMA, FiltroLista.SOLO_SIN_ESQUEMA))
+    }
+
+    private fun wcagContrastRatio(fgColor: Int, bgColor: Int): Double {
+        fun channel(c: Int): Double {
+            val s = (c and 0xFF) / 255.0
+            return if (s <= 0.03928) s / 12.92 else Math.pow((s + 0.055) / 1.055, 2.4)
+        }
+        fun luminance(color: Int): Double {
+            val r = channel(color shr 16)
+            val g = channel(color shr 8)
+            val b = channel(color)
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        val l1 = luminance(fgColor)
+        val l2 = luminance(bgColor)
+        return (maxOf(l1, l2) + 0.05) / (minOf(l1, l2) + 0.05)
     }
 
     private object PureKotlinTestJsonEncoder : JsonEncoder {
