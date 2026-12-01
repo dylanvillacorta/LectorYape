@@ -77,5 +77,11 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   Inspector`, sin permisos de red) que captura todas las notificaciones de todas las apps con todos sus extras y
   `publicVersion` en un archivo JSON Lines interno (rotación 5000 registros / 20 MB), con visor, exportación
   (`ACTION_CREATE_DOCUMENT`), compartido y borrado. Dep.: B04.
+- [x] **B18 — Ajuste al formato real de Yape y catálogo de esquemas.** Módulo compartido `android/esquemas`
+  (`EsquemaNotificacion`, `CatalogoEsquemas`, `ReconocedorNotificaciones`) con el esquema validado
+  `YAPE_PAGO_CON_CODIGO_V1` (`Confirmación de Pago`, `<Remitente*> te envió un pago por S/ <monto>. El cód. de seguridad es: <NNN>`),
+  integración en `ProcesadorPagoRoom` y `YapeNotificationListenerService`, registro del id de esquema o
+  `PAQUETE_SIN_ESQUEMA` en Logcat, filtro de resúmenes de grupo (`FLAG_GROUP_SUMMARY`) y notificaciones vacías sin
+  guardar ni cancelar, `scripts/simular-pago.sh`, `scripts/emulator-check.sh` y `docs/ARQUITECTURA.md`. Dep.: B17.
 
 Al completar B16: preparar `release/v0.1.0` (AGENTS.md §3 y §8) y presentar la Puerta de producción (G1).

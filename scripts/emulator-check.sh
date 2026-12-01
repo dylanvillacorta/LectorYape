@@ -79,6 +79,7 @@ RES_AVD="NO_EJECUTADO"
 RES_SERVER="NO_EJECUTADO"
 RES_INSTALACION="NO_EJECUTADO"
 RES_RAFAGA="NO_EJECUTADO"
+RES_RESUMEN_GRUPO="NO_EJECUTADO"
 RES_REINICIO="NO_EJECUTADO"
 RES_SIN_RED="NO_EJECUTADO"
 RES_DOZE="NO_EJECUTADO"
@@ -245,6 +246,7 @@ imprimir_resumen() {
   printf 'Servidor desarrollo:     %s\n' "${RES_SERVER}"
   printf 'Instalacion y config:    %s\n' "${RES_INSTALACION}"
   printf 'Rafaga (%s pagos):      %s\n' "${N_RAFAGA}" "${RES_RAFAGA}"
+  printf 'Resumen de grupo (0 pag): %s\n' "${RES_RESUMEN_GRUPO}"
   printf 'Reinicio (BOOT_COMP.):   %s\n' "${RES_REINICIO}"
   printf 'Falta de red (%s pagos): %s\n' "${M_SIN_RED}" "${RES_SIN_RED}"
   printf 'Doze (%s pagos):         %s\n' "${K_DOZE}" "${RES_DOZE}"
@@ -470,15 +472,16 @@ simular_rafaga() {
   local prefijo="$1"
   local cantidad="$2"
   local base_monto="$3"
-  local i monto remitente tag texto
+  local i monto remitente codigo tag texto
   for ((i = 1; i <= cantidad; i++)); do
     monto="$(printf '%d.%02d' $((base_monto + (i % 90))) $(( (i * 17) % 100 )))"
-    remitente="Cliente ${prefijo} ${i}"
-    texto="${remitente} te envió un pago por S/ ${monto}"
+    remitente="Cliente ${prefijo} ${i}*"
+    codigo="$(printf '%03d' $(( (i * 73 + 100) % 900 + 100 )))"
+    texto="${remitente} te envió un pago por S/ ${monto}. El cód. de seguridad es: ${codigo}"
     tag="sim-${prefijo}-${i}-$(date +%s)"
     bash "${ROOT_DIR}/scripts/simular-pago.sh" \
       -s "${EMU_SERIAL}" \
-      -t "Yape!" \
+      -t "Confirmación de Pago" \
       -m "${texto}" \
       -b "${texto}" \
       --tag "${tag}" >/dev/null
@@ -489,7 +492,8 @@ verificar_pagos_servidor() {
   local esperado_total="$1"
   local salida
   salida="$("${PYTHON_BIN}" -c '
-import json, sys, urllib.request
+from decimal import Decimal, InvalidOperation
+import json, re, sys, urllib.request
 
 base_url = sys.argv[1]
 token = sys.argv[2]
@@ -527,8 +531,29 @@ for idx, p in enumerate(todos, start=1):
     if clave in claves:
         raise RuntimeError(f"Clave duplicada: {clave}")
     claves.add(clave)
+    remitente = p.get("remitente")
+    monto = p.get("monto")
+    texto_crudo = p.get("texto_crudo") or ""
+    if not remitente or not remitente.endswith("*"):
+        raise RuntimeError(f"Pago seq={seq} llego sin remitente con asterisco: {remitente!r}")
+    if not monto or not re.fullmatch(r"\d+\.\d{2}", monto):
+        raise RuntimeError(f"Pago seq={seq} llego con monto invalido: {monto!r}")
+    if "Confirmación de Pago" not in texto_crudo:
+        raise RuntimeError(f"Pago seq={seq} sin titulo UTF-8 intacto en texto_crudo: {texto_crudo!r}")
+    if f"{remitente} te envió un pago por S/ " not in texto_crudo:
+        raise RuntimeError(f"Pago seq={seq} con remitente o frase UTF-8 alterada: {texto_crudo!r}")
+    m = re.search(r"te envió un pago por S/ ([0-9]+(?:\.[0-9]{1,2})?)\. El cód\. de seguridad es: ([0-9]{3})$", texto_crudo)
+    if not m:
+        raise RuntimeError(f"Pago seq={seq} sin monto/codigo UTF-8 intactos en texto_crudo: {texto_crudo!r}")
+    try:
+        monto_dec = Decimal(monto)
+        monto_crudo_dec = Decimal(m.group(1)).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError) as exc:
+        raise RuntimeError(f"Pago seq={seq} monto no parseable: {monto!r} / {m.group(1)!r}") from exc
+    if monto_dec <= 0 or monto_dec != monto_crudo_dec:
+        raise RuntimeError(f"Pago seq={seq} monto={monto} no coincide con texto_crudo={m.group(1)}")
 
-print(f"OK total={len(todos)} seq=1..{esperado} sin_duplicados=true")
+print(f"OK total={len(todos)} seq=1..{esperado} sin_duplicados=true remitente_asterisco_monto_codigo_utf8=ok")
 ' "${SERVER_HOST_URL}" "${TOKEN_LECTURA}" "${esperado_total}")"
   echo "${salida}"
 }
@@ -695,9 +720,61 @@ DEVICE_ID="$(leer_campo_json "${ESTADO_INIT}" device_id)"
 marcar_paso_ok RES_INSTALACION
 log "App debug lista (device_id=${DEVICE_ID})."
 
-# 4. Rafaga
+# 4. Resumen de grupo (ranker_group / FLAG_GROUP_SUMMARY) no genera pago
 TOTAL_ESPERADO=0
-log "=== Paso 4: Rafaga de ${N_RAFAGA} pagos ==="
+log "=== Paso 4: Verificar que el resumen de grupo no genera pago ==="
+set_paso_actual RES_RESUMEN_GRUPO
+adb_emu shell cmd notification disallow_listener "${PKG_DEBUG}/${LISTENER_REL}"
+disconn_inicio="$(date +%s)"
+while true; do
+  ESTADO_DISC="$(consultar_estado_debug_app 2>/dev/null || true)"
+  if [[ -n "${ESTADO_DISC}" ]] && [[ "$(leer_campo_json "${ESTADO_DISC}" listener_conectado 2>/dev/null || echo true)" == "false" ]]; then
+    break
+  fi
+  if (( "$(date +%s)" - disconn_inicio >= TIMEOUT_INIT_APP_SEC )); then
+    die "Listener no se desconecto para prueba de resumen de grupo."
+  fi
+  sleep 1
+done
+
+simular_rafaga "grupo" 4 50
+
+RANKER_OK=0
+LIST_NOTIF=""
+ranker_inicio="$(date +%s)"
+while true; do
+  LIST_NOTIF="$(adb_emu shell cmd notification list 2>/dev/null | tr -d '\r' || true)"
+  if printf '%s\n' "${LIST_NOTIF}" | grep -q "ranker_group"; then
+    RANKER_OK=1
+    break
+  fi
+  if (( "$(date +%s)" - ranker_inicio >= TIMEOUT_LOCAL_SEC )); then
+    break
+  fi
+  sleep 1
+done
+[[ "${RANKER_OK}" -eq 1 ]] || die "Android no genero el resumen de grupo ranker_group con 4 notificaciones. Lista: ${LIST_NOTIF}"
+
+adb_emu shell cmd notification allow_listener "${PKG_DEBUG}/${LISTENER_REL}"
+reconn_inicio="$(date +%s)"
+while true; do
+  ESTADO_RECONN="$(consultar_estado_debug_app 2>/dev/null || true)"
+  if [[ -n "${ESTADO_RECONN}" ]] && [[ "$(leer_campo_json "${ESTADO_RECONN}" listener_conectado 2>/dev/null || echo false)" == "true" ]]; then
+    break
+  fi
+  if (( "$(date +%s)" - reconn_inicio >= TIMEOUT_INIT_APP_SEC )); then
+    die "Listener no se reconecto tras prueba de resumen de grupo."
+  fi
+  sleep 1
+done
+
+TOTAL_ESPERADO=$((TOTAL_ESPERADO + 4))
+esperar_publicacion_completa "${TOTAL_ESPERADO}" "${TIMEOUT_SYNC_SEC}"
+log "Verificacion servidor post-resumen-grupo (4 pagos, 0 de ranker_group): $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
+marcar_paso_ok RES_RESUMEN_GRUPO
+
+# 4b. Rafaga
+log "=== Paso 4b: Rafaga de ${N_RAFAGA} pagos ==="
 set_paso_actual RES_RAFAGA
 simular_rafaga "rafaga" "${N_RAFAGA}" 10
 TOTAL_ESPERADO=$((TOTAL_ESPERADO + N_RAFAGA))

@@ -349,10 +349,11 @@ class YapeNotificationListenerServiceTest {
                 original.procesar(sbn)
             }
 
+            val textoSimulado = "María Núñez te envió un pago por S/ 1,250.5. El cód. de seguridad es: 123"
             val salidaPosted = runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'María Núñez te envió un pago por S/ 1,250.5' " +
-                    "-t 'Yape!' $shellTag 'María Núñez te envió un pago por S/ 1,250.5' 2>&1"
+                "cmd notification post -S bigtext --bigtext '$textoSimulado' " +
+                    "-t 'Confirmación de Pago' $shellTag '$textoSimulado' 2>&1"
             )
             assertTrue(
                 "cmd notification post no debio fallar. Salida: $salidaPosted",
@@ -382,7 +383,7 @@ class YapeNotificationListenerServiceTest {
             assertEquals(sbn.postTime, pago.postTime)
             assertEquals("María Núñez", pago.remitente)
             assertEquals("1250.50", pago.monto)
-            assertEquals("Yape!\nMaría Núñez te envió un pago por S/ 1,250.5", pago.textoCrudo)
+            assertEquals("Confirmación de Pago\n$textoSimulado", pago.textoCrudo)
             assertEquals(EstadoPago.PENDIENTE, pago.estado)
             assertEquals(listOf(claveEsperada), clavesEncoladas.toList())
 
@@ -397,6 +398,262 @@ class YapeNotificationListenerServiceTest {
                 encoladorOriginal?.let { servicio.encoladorPublicacion = it }
             }
             limpiarNotificacionesShellSiQuedan(shellTag)
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun procesaFormatoRealDeYapeEIgnoraResumenDeGrupoVacio() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+
+        val shellTag = "yape-test-b18-${System.currentTimeMillis()}"
+        val shellTagSinEsquema = "$shellTag-sinesquema"
+        var procesadorOriginal: ProcesadorNotificacion? = null
+        var encoladorOriginal: EncoladorPublicacion? = null
+        var canceladorOriginal: ((String) -> Unit)? = null
+
+        try {
+            db.clearAllTables()
+
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El NotificationListenerService debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            val sbnCapturado = AtomicReference<StatusBarNotification?>(null)
+            val sbnSinEsquemaCapturado = AtomicReference<StatusBarNotification?>(null)
+            val keysProcesadas = CopyOnWriteArrayList<String?>()
+            val keysCanceladas = CopyOnWriteArrayList<String>()
+
+            encoladorOriginal = servicioActivo.encoladorPublicacion
+            servicioActivo.encoladorPublicacion = EncoladorPublicacion { _ -> }
+
+            val originalCancelador = servicioActivo.cancelador
+            canceladorOriginal = originalCancelador
+            servicioActivo.cancelador = { key ->
+                keysCanceladas.add(key)
+                originalCancelador.invoke(key)
+            }
+
+            val original = servicioActivo.procesador
+            procesadorOriginal = original
+            servicioActivo.procesador = ProcesadorNotificacion { sbn ->
+                keysProcesadas.add(sbn.key)
+                if (sbn.tag == shellTag) {
+                    sbnCapturado.compareAndSet(null, sbn)
+                }
+                if (sbn.tag == shellTagSinEsquema) {
+                    sbnSinEsquemaCapturado.compareAndSet(null, sbn)
+                }
+                original.procesar(sbn)
+            }
+
+            val textoReal = "Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264"
+            val salidaPosted = runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$textoReal' " +
+                    "-t 'Confirmación de Pago' $shellTag '$textoReal' 2>&1"
+            )
+            assertTrue(
+                "cmd notification post no debio fallar. Salida: $salidaPosted",
+                !salidaPosted.contains("Error", ignoreCase = true) &&
+                    !salidaPosted.contains("Unknown", ignoreCase = true)
+            )
+
+            assertTrue(
+                "La notificacion real ($shellTag) debio cancelarse tras guardarse en Room",
+                esperarCondicion(timeoutMs = 10000) {
+                    sbnCapturado.get() != null && !notificacionShellActiva(uiAutomation, shellTag)
+                }
+            )
+
+            // Enviar resumen de grupo vacio (como el ranker_group que publica Android para Yape).
+            val notifResumen = Notification.Builder(targetContext, "test-group")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setGroup("ranker_group")
+                .setGroupSummary(true)
+                .build()
+            assertTrue(
+                "La notificacion de prueba debe tener FLAG_GROUP_SUMMARY",
+                (notifResumen.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            )
+            @Suppress("DEPRECATION")
+            val sbnResumen = StatusBarNotification(
+                "com.bcp.innovacxion.yapeapp",
+                "com.bcp.innovacxion.yapeapp",
+                Int.MAX_VALUE,
+                "ranker_group",
+                android.os.Process.myUid(),
+                0,
+                0,
+                notifResumen,
+                android.os.Process.myUserHandle(),
+                System.currentTimeMillis()
+            )
+            servicioActivo.onNotificationPosted(sbnResumen)
+            Thread.sleep(500)
+
+            val pendientes = runBlocking { dao.obtenerPorEstadoOrdenado() }
+            assertEquals(1, pendientes.size)
+            val pago = pendientes.first()
+            assertEquals("Marta Rio*", pago.remitente)
+            assertEquals("0.10", pago.monto)
+            assertEquals("Confirmación de Pago\n$textoReal", pago.textoCrudo)
+            assertFalse(
+                "El resumen de grupo no debe llegar al procesador",
+                keysProcesadas.contains(sbnResumen.key)
+            )
+            assertFalse(
+                "El resumen de grupo no debe cancelarse",
+                keysCanceladas.contains(sbnResumen.key)
+            )
+
+            // Notificacion vacia de Yape (sin titulo, texto ni bigText) se ignora sin guardar ni cancelar.
+            val notifVacia = Notification.Builder(targetContext, "test-group")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .build()
+            @Suppress("DEPRECATION")
+            val sbnVacia = StatusBarNotification(
+                "com.bcp.innovacxion.yapeapp",
+                "com.bcp.innovacxion.yapeapp",
+                8801,
+                null,
+                android.os.Process.myUid(),
+                0,
+                0,
+                notifVacia,
+                android.os.Process.myUserHandle(),
+                System.currentTimeMillis()
+            )
+            servicioActivo.onNotificationPosted(sbnVacia)
+            Thread.sleep(300)
+            assertEquals(1, runBlocking { dao.obtenerPorEstadoOrdenado() }.size)
+            assertFalse("La notificacion vacia no debe llegar al procesador", keysProcesadas.contains(sbnVacia.key))
+            assertFalse("La notificacion vacia no debe cancelarse", keysCanceladas.contains(sbnVacia.key))
+
+            // Notificacion de Yape con texto que no encaja en ningun esquema (PAQUETE_SIN_ESQUEMA):
+            // se guarda con remitente y monto nulos y textoCrudo intacto, y luego se cancela.
+            val textoSinEsquema = "Aprovecha 20% de descuento en tu siguiente compra"
+            val salidaSinEsquema = runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$textoSinEsquema' " +
+                    "-t 'Promoción Yape' $shellTagSinEsquema '$textoSinEsquema' 2>&1"
+            )
+            assertTrue(
+                "cmd notification post no debio fallar. Salida: $salidaSinEsquema",
+                !salidaSinEsquema.contains("Error", ignoreCase = true) &&
+                    !salidaSinEsquema.contains("Unknown", ignoreCase = true)
+            )
+            assertTrue(
+                "La notificacion PAQUETE_SIN_ESQUEMA ($shellTagSinEsquema) debio guardarse y cancelarse",
+                esperarCondicion(timeoutMs = 10000) {
+                    sbnSinEsquemaCapturado.get() != null &&
+                        !notificacionShellActiva(uiAutomation, shellTagSinEsquema) &&
+                        runBlocking { dao.obtenerPorEstadoOrdenado().size == 2 }
+                }
+            )
+            val todos = runBlocking { dao.obtenerPorEstadoOrdenado() }
+            assertEquals(2, todos.size)
+            val sinEsquema = todos.first { it.textoCrudo.contains(textoSinEsquema) }
+            assertEquals(null, sinEsquema.remitente)
+            assertEquals(null, sinEsquema.monto)
+            assertEquals("Promoción Yape\n$textoSinEsquema", sinEsquema.textoCrudo)
+        } finally {
+            YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
+                procesadorOriginal?.let { servicio.procesador = it }
+                encoladorOriginal?.let { servicio.encoladorPublicacion = it }
+                canceladorOriginal?.let { servicio.cancelador = it }
+            }
+            limpiarNotificacionesShellSiQuedan(shellTag, "$shellTag-sinesquema")
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun getActiveNotificationsIgnoraResumenDeGrupoRealDeAndroidSinPerderPagos() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+        val prefix = "yape-test-group-${System.currentTimeMillis()}"
+        val tags = (1..4).map { "$prefix-$it" }
+
+        try {
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            // Publicar 4 notificaciones reales simuladas mientras el listener esta desconectado
+            // para que Android cree automaticamente el resumen ranker_group (FLAG_GROUP_SUMMARY).
+            tags.forEachIndexed { idx, tag ->
+                val n = idx + 1
+                val texto = "Cliente Grupo $n* te envió un pago por S/ $n.5. El cód. de seguridad es: 10$n"
+                val out = runShScript(
+                    uiAutomation,
+                    "cmd notification post -S bigtext --bigtext '$texto' -t 'Confirmación de Pago' $tag '$texto' 2>&1"
+                )
+                assertTrue(
+                    "cmd notification post no debio fallar. Salida: $out",
+                    !out.contains("Error", ignoreCase = true) && !out.contains("Unknown", ignoreCase = true)
+                )
+            }
+
+            assertTrue(
+                "Deben existir las 4 notificaciones y el resumen ranker_group de Android",
+                esperarCondicion(timeoutMs = 5000) {
+                    val dump = runShellCommand(uiAutomation, "dumpsys notification --noredact")
+                    tags.all { dump.contains(it) } && dump.contains("ranker_group")
+                }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El NotificationListenerService debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            // Al conectarse, getActiveNotifications() procesa y cancela solo los 4 pagos;
+            // el resumen de grupo no genera fila extra y Android retira ranker_group sin errores.
+            assertTrue(
+                "Las 4 notificaciones debieron guardarse y cancelarse sin contar ranker_group",
+                esperarCondicion(timeoutMs = 10000) {
+                    tags.none { notificacionShellActiva(uiAutomation, it) } &&
+                        runBlocking { dao.obtenerPorEstadoOrdenado().size == 4 }
+                }
+            )
+            Thread.sleep(500)
+            val guardados = runBlocking { dao.obtenerPorEstadoOrdenado() }
+            assertEquals(4, guardados.size)
+            assertTrue(
+                guardados.all { pago ->
+                    val rem = pago.remitente
+                    rem != null && rem.startsWith("Cliente Grupo ") && rem.endsWith("*")
+                }
+            )
+        } finally {
+            limpiarNotificacionesShellSiQuedan(*tags.toTypedArray())
             db.clearAllTables()
             runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
             esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
@@ -527,10 +784,11 @@ class YapeNotificationListenerServiceTest {
 
             // Desconectar y publicar la notificacion mientras el servicio esta destruido/desconectado.
             runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            val textoSimulado = "Carlos Ruiz te envió un pago por S/ 33.00. El cód. de seguridad es: 456"
             runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'Carlos Ruiz te envio S/ 33.00' " +
-                    "-t 'Yape!' $shellTag 'Carlos Ruiz te envio S/ 33.00' 2>&1"
+                "cmd notification post -S bigtext --bigtext '$textoSimulado' " +
+                    "-t 'Confirmación de Pago' $shellTag '$textoSimulado' 2>&1"
             )
             assertTrue(
                 "La notificacion ($shellTag) debe permanecer activa sin cancelar mientras el servicio no esta conectado",

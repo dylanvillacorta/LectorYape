@@ -222,6 +222,25 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 return
             }
 
+            val notificacion = sbn.notification
+            val flags = notificacion?.flags ?: 0
+            val extras = notificacion?.extras
+            val motivoOmisionPrevia = LimpiadorNotificaciones.evaluarOmisionPrevia(
+                flags = flags,
+                isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0,
+                title = runCatching { extras?.getCharSequence(Notification.EXTRA_TITLE) }.getOrNull(),
+                text = runCatching { extras?.getCharSequence(Notification.EXTRA_TEXT) }.getOrNull(),
+                bigText = runCatching { extras?.getCharSequence(Notification.EXTRA_BIG_TEXT) }.getOrNull()
+            )
+            if (motivoOmisionPrevia != null) {
+                Log.i(
+                    LOG_TAG,
+                    "OMITIDA origen=$origen paquete=${sbn.packageName ?: "<null>"} " +
+                        "id=${sbn.id} key=${sbn.key ?: "<null>"} motivo=$motivoOmisionPrevia"
+                )
+                return
+            }
+
             coordinador.procesarYLimpiar(
                 packageName = sbn.packageName,
                 yapePackageName = BuildConfig.YAPE_PACKAGE_NAME,

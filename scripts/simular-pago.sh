@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Simula una notificacion de pago desde com.android.shell usando adb.
+# Simula una notificacion de pago desde com.android.shell usando adb
+# con el formato real de Yape validado en la Etapa 1 (ARQUITECTURA §7).
 # Solo funciona con la build de debug (la de release ignora com.android.shell).
-# NOTA: El titulo y texto por defecto son un formato de ejemplo tipo Yape;
-# el formato real se ajustara tras la validacion manual de la Etapa 1 (ARQUITECTURA §7).
 
 # Evita que Git Bash / MSYS2 en Windows convierta argumentos como "S/ 25.50" o rutas.
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
 
 SERIAL=""
-TITULO="Yape!"
-TEXTO="Juan Pérez te envió un pago por S/ 25.50"
+TITULO="Confirmación de Pago"
+TEXTO="Marta Rio* te envió un pago por S/ 25.50. El cód. de seguridad es: 264"
 BIG_TEXT=""
 TAG="yape-sim-$(date +%s)"
 
@@ -22,8 +21,8 @@ Uso: simular-pago.sh [-s <serial>] [-t <titulo>] [-m <texto>] [-b <bigtext>] [--
 
 Opciones:
   -s, --serial <serial>     Serial del dispositivo o emulador adb (opcional)
-  -t, --title  <titulo>     Titulo de la notificacion (defecto: "Yape!")
-  -m, --text   <texto>      Texto principal de la notificacion (defecto: ejemplo tipo Yape)
+  -t, --title  <titulo>     Titulo de la notificacion (defecto: "Confirmación de Pago")
+  -m, --text   <texto>      Texto principal de la notificacion (defecto: formato real de Yape)
   -b, --big-text <bigtext>  Texto expandido EXTRA_BIG_TEXT (defecto: igual a --text)
       --tag    <tag>        Tag de la notificacion adb (defecto: yape-sim-<epoch>)
   -h, --help                Muestra esta ayuda
@@ -138,5 +137,5 @@ escapar_sh() {
 }
 
 CMD_REMOTO="cmd notification post -S bigtext --bigtext $(escapar_sh "$BIG_TEXT") -t $(escapar_sh "$TITULO") $(escapar_sh "$TAG") $(escapar_sh "$TEXTO")"
-"$ADB_BIN" "${ADB_ARGS[@]}" shell "$CMD_REMOTO"
+printf '%s\n' "$CMD_REMOTO" | "$ADB_BIN" "${ADB_ARGS[@]}" shell sh
 echo "Notificacion simulada enviada (tag=$TAG, titulo=$TITULO)."
