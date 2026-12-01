@@ -27,6 +27,8 @@ object NotificationExtractor {
         sbn: StatusBarNotification,
         evento: CaptureEvent,
         nowMs: Long = System.currentTimeMillis(),
+        versionInspector: String = BuildConfig.VERSION_NAME,
+        permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
     ): CapturedNotification {
         val packageName = safeRead { sbn.packageName }
         val appName = safeRead {
@@ -57,6 +59,22 @@ object NotificationExtractor {
             context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         }
 
+        val notificationDetails = safeRead { sbn.notification }?.let { extractNotification(it, includePublicVersion = true) }
+        val reconocimiento = if (evento == CaptureEvent.POSTED || evento == CaptureEvent.ACTIVA_AL_CONECTAR) {
+            val extras = notificationDetails?.extras
+            InspectorReconocimiento.reconocer(
+                packageName = packageName,
+                titulo = extras?.get("android.title") as? String,
+                texto = extras?.get("android.text") as? String,
+                textoLargo = extras?.get("android.bigText") as? String,
+                esResumenDeGrupo = notificationDetails?.isGroupSummary == true,
+                versionInspector = versionInspector,
+                permitirShell = permitirShell,
+            )
+        } else {
+            null
+        }
+
         return CapturedNotification(
             evento = evento,
             capturadoEnMs = nowMs,
@@ -76,7 +94,8 @@ object NotificationExtractor {
             userId = safeRead { sbn.user?.toString() },
             pantallaBloqueada = safeRead { keyguardManager?.isKeyguardLocked },
             pantallaEncendida = safeRead { powerManager?.isInteractive },
-            notification = safeRead { sbn.notification }?.let { extractNotification(it, includePublicVersion = true) },
+            notification = notificationDetails,
+            reconocimiento = reconocimiento,
         )
     }
 

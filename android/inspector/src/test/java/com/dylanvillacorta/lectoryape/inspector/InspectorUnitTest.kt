@@ -1,5 +1,7 @@
 package com.dylanvillacorta.lectoryape.inspector
 
+import com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas
+import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -352,6 +354,167 @@ class InspectorUnitTest {
         assertEquals(0, singleTooLarge.includedCount)
         assertEquals(5, singleTooLarge.totalCount)
         assertEquals("", singleTooLarge.text)
+    }
+
+    @Test
+    fun serialize_withReconocimiento_includesAllReconocimientoFields() {
+        val reconocimiento = InspectorReconocimiento.reconocer(
+            packageName = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264",
+            textoLargo = null,
+            esResumenDeGrupo = false,
+            versionInspector = "0.2.0",
+            permitirShell = false,
+        )
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, reconocimiento.categoria)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", reconocimiento.esquemaId)
+        assertEquals("Marta Rio*", reconocimiento.remitente)
+        assertEquals("1.50", reconocimiento.monto)
+        assertEquals("264", reconocimiento.codigoSeguridad)
+        assertEquals("0.2.0", reconocimiento.version)
+
+        val record = CapturedNotification(
+            evento = CaptureEvent.POSTED,
+            capturadoEnMs = 1_764_384_000_000L,
+            postTimeMs = 1_764_384_000_000L,
+            packageName = CatalogoEsquemas.PAQUETE_YAPE,
+            appName = "Yape",
+            opPkg = CatalogoEsquemas.PAQUETE_YAPE,
+            key = "0|yape|1",
+            id = 1,
+            tag = null,
+            groupKey = null,
+            overrideGroupKey = null,
+            isOngoing = false,
+            isClearable = true,
+            isGroup = false,
+            userId = "UserHandle{0}",
+            pantallaBloqueada = false,
+            pantallaEncendida = true,
+            notification = null,
+            reconocimiento = reconocimiento,
+        )
+
+        val map = NotificationRecordSerializer.toMap(record)
+        @Suppress("UNCHECKED_CAST")
+        val recMap = map["reconocimiento"] as Map<String, Any?>
+        assertEquals("RECONOCIDA", recMap["categoria"])
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", recMap["esquema_id"])
+        assertEquals("Marta Rio*", recMap["remitente"])
+        assertEquals("1.50", recMap["monto"])
+        assertEquals("264", recMap["codigo_seguridad"])
+        assertEquals("0.2.0", recMap["version"])
+
+        val encoded = NotificationRecordSerializer.serialize(record, PureKotlinTestJsonEncoder)
+        assertTrue(encoded.contains("\"reconocimiento\":{"))
+        assertTrue(encoded.contains("\"categoria\":\"RECONOCIDA\""))
+        assertTrue(encoded.contains("\"esquema_id\":\"YAPE_PAGO_CON_CODIGO_V1\""))
+        assertTrue(encoded.contains("\"version\":\"0.2.0\""))
+    }
+
+    @Test
+    fun reconocer_shellPackage_onlyTreatedAsYapeWhenDebugAllowed() {
+        val enDebug = InspectorReconocimiento.reconocer(
+            packageName = InspectorReconocimiento.PAQUETE_SHELL,
+            titulo = "Confirmación de Pago",
+            texto = "Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264",
+            textoLargo = null,
+            esResumenDeGrupo = false,
+            versionInspector = "0.2.0",
+            permitirShell = true,
+        )
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, enDebug.categoria)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", enDebug.esquemaId)
+
+        val enRelease = InspectorReconocimiento.reconocer(
+            packageName = InspectorReconocimiento.PAQUETE_SHELL,
+            titulo = "Confirmación de Pago",
+            texto = "Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264",
+            textoLargo = null,
+            esResumenDeGrupo = false,
+            versionInspector = "0.2.0",
+            permitirShell = false,
+        )
+        assertEquals(CategoriaReconocimiento.OTRO_PAQUETE, enRelease.categoria)
+        assertNull(enRelease.esquemaId)
+    }
+
+    @Test
+    fun presentarFila_mapsAllCategoriesToAccessibleLabelsDetailsAndColors() {
+        val reconocida = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaReconocimiento.RECONOCIDA,
+                esquemaId = "YAPE_PAGO_CON_CODIGO_V1",
+                remitente = "Marta Rio*",
+                monto = "1.50",
+                codigoSeguridad = "264",
+                version = "0.2.0",
+            ),
+            title = "Confirmación de Pago",
+            textoVisible = "Marta Rio* te envió un pago por S/ 1.5.",
+        )
+        assertEquals("YAPE · RECONOCIDA · YAPE_PAGO_CON_CODIGO_V1", reconocida.etiqueta)
+        assertEquals("Marta Rio* · S/ 1.50", reconocida.detalle)
+        assertEquals(0xFFE8F5E9.toInt(), reconocida.fondoColor)
+
+        val sinEsquema = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA,
+                version = "0.2.0",
+            ),
+            title = "Yape",
+            textoVisible = "Marta Rio* te yapeó S/ 5 desde otra billetera",
+        )
+        assertEquals("YAPE · SIN ESQUEMA", sinEsquema.etiqueta)
+        assertEquals("Marta Rio* te yapeó S/ 5 desde otra billetera", sinEsquema.detalle)
+        assertEquals(0xFFFFF3CD.toInt(), sinEsquema.fondoColor)
+
+        val resumen = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaReconocimiento.RESUMEN_DE_GRUPO,
+                version = "0.2.0",
+            ),
+            title = null,
+            textoVisible = null,
+        )
+        assertEquals("YAPE · IGNORADA (resumen de grupo o vacía)", resumen.etiqueta)
+        assertEquals(0xFFECEFF1.toInt(), resumen.fondoColor)
+
+        val vacia = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaReconocimiento.VACIA,
+                version = "0.2.0",
+            ),
+            title = null,
+            textoVisible = null,
+        )
+        assertEquals("YAPE · IGNORADA (resumen de grupo o vacía)", vacia.etiqueta)
+        assertEquals(0xFFECEFF1.toInt(), vacia.fondoColor)
+
+        val otro = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaReconocimiento.OTRO_PAQUETE,
+                version = "0.2.0",
+            ),
+            title = "Mensaje de WhatsApp",
+            textoVisible = "Hola",
+        )
+        assertNull(otro.etiqueta)
+        assertEquals("Mensaje de WhatsApp", otro.detalle)
+        assertEquals(0x00000000, otro.fondoColor)
+    }
+
+    @Test
+    fun cumpleFiltro_filtersCorrectlyByCategory() {
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.OTRO_PAQUETE, FiltroLista.TODAS))
+        assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.OTRO_PAQUETE, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.RECONOCIDA, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.RESUMEN_DE_GRUPO, FiltroLista.SOLO_YAPE))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.VACIA, FiltroLista.SOLO_YAPE))
+        assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.RECONOCIDA, FiltroLista.SOLO_SIN_ESQUEMA))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, FiltroLista.SOLO_SIN_ESQUEMA))
     }
 
     private object PureKotlinTestJsonEncoder : JsonEncoder {

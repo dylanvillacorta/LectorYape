@@ -1,6 +1,7 @@
 package com.dylanvillacorta.lectoryape.inspector
 
 import android.content.Context
+import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.BufferedWriter
@@ -26,11 +27,14 @@ data class RecordSummary(
     val packageName: String,
     val appName: String?,
     val title: String?,
+    val textoVisible: String?,
+    val reconocimiento: RegistroReconocimiento,
 )
 
 data class RecentRecordsPage(
     val summariesNewestFirst: List<RecordSummary>,
     val totalCount: Int,
+    val contadoresYape: ContadoresYape = ContadoresYape(0, 0, 0),
 )
 
 data class SharePayload(
@@ -147,10 +151,17 @@ class NotificationLogStore(
         return result
     }
 
-    fun readRecentSummariesPage(limit: Int = DEFAULT_UI_MAX_RECORDS): RecentRecordsPage {
+    fun readRecentSummariesPage(
+        limit: Int = DEFAULT_UI_MAX_RECORDS,
+        filtro: FiltroLista = FiltroLista.TODAS,
+        permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
+    ): RecentRecordsPage {
         val clampedLimit = limit.coerceAtLeast(1)
-        val recentLinesOldestFirst = ArrayDeque<String>(clampedLimit)
+        val recentFilteredOldestFirst = ArrayDeque<RecordSummary>(clampedLimit)
         var total = 0
+        var reconocidas = 0
+        var sinEsquema = 0
+        var ignoradas = 0
         synchronized(this) {
             ensureInitializedAndSanitized()
             if (file.exists()) {
@@ -159,21 +170,39 @@ class NotificationLogStore(
                         val line = reader.readLine() ?: break
                         if (line.isBlank()) continue
                         total++
-                        if (recentLinesOldestFirst.size == clampedLimit) {
-                            recentLinesOldestFirst.removeFirst()
+                        val summary = parseSummary(line, permitirShell)
+                        when (summary.reconocimiento.categoria) {
+                            CategoriaReconocimiento.RECONOCIDA -> reconocidas++
+                            CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA -> sinEsquema++
+                            CategoriaReconocimiento.RESUMEN_DE_GRUPO,
+                            CategoriaReconocimiento.VACIA -> ignoradas++
+                            CategoriaReconocimiento.OTRO_PAQUETE -> Unit
                         }
-                        recentLinesOldestFirst.addLast(line)
+                        if (InspectorReconocimiento.cumpleFiltro(summary.reconocimiento.categoria, filtro)) {
+                            if (recentFilteredOldestFirst.size == clampedLimit) {
+                                recentFilteredOldestFirst.removeFirst()
+                            }
+                            recentFilteredOldestFirst.addLast(summary)
+                        }
                     }
                 }
             }
             cachedRecordCount = total
         }
-        val summaries = ArrayList<RecordSummary>(recentLinesOldestFirst.size)
-        val descending = recentLinesOldestFirst.descendingIterator()
+        val summaries = ArrayList<RecordSummary>(recentFilteredOldestFirst.size)
+        val descending = recentFilteredOldestFirst.descendingIterator()
         while (descending.hasNext()) {
-            summaries.add(parseSummary(descending.next()))
+            summaries.add(descending.next())
         }
-        return RecentRecordsPage(summariesNewestFirst = summaries, totalCount = total)
+        return RecentRecordsPage(
+            summariesNewestFirst = summaries,
+            totalCount = total,
+            contadoresYape = ContadoresYape(
+                reconocidas = reconocidas,
+                sinEsquema = sinEsquema,
+                ignoradas = ignoradas,
+            ),
+        )
     }
 
     fun readRecentSummariesNewestFirst(limit: Int = DEFAULT_UI_MAX_RECORDS): List<RecordSummary> {
@@ -354,17 +383,20 @@ class NotificationLogStore(
         tempFile.delete()
     }
 
-    private fun parseSummary(line: String): RecordSummary {
+    private fun parseSummary(line: String, permitirShell: Boolean): RecordSummary {
         return try {
             val obj = JSONObject(line)
             val evento = obj.optString("evento", "?")
             val capturadoEnIso = obj.optString("capturado_en_iso", "")
-            val packageName = obj.optString("package_name", "(sin paquete)")
-            val appName = obj.optString("app_name", "").takeIf { it.isNotBlank() && it != "null" }
+            val packageName = InspectorReconocimiento.optNullableString(obj, "package_name") ?: "(sin paquete)"
+            val appName = InspectorReconocimiento.optNullableString(obj, "app_name")
             val notifObj = obj.optJSONObject("notification")
             val extrasObj = notifObj?.optJSONObject("extras")
-            val title = extrasObj?.optString("android.title", "")
-                ?.takeIf { it.isNotBlank() && it != "null" }
+            val title = InspectorReconocimiento.optNullableString(extrasObj, "android.title")
+            val textoLargo = InspectorReconocimiento.optNullableString(extrasObj, "android.bigText")
+            val texto = InspectorReconocimiento.optNullableString(extrasObj, "android.text")
+            val textoVisible = textoLargo ?: texto ?: title
+            val reconocimiento = InspectorReconocimiento.desdeJson(obj, permitirShell = permitirShell)
             RecordSummary(
                 rawJsonLine = line,
                 evento = evento,
@@ -372,6 +404,8 @@ class NotificationLogStore(
                 packageName = packageName,
                 appName = appName,
                 title = title,
+                textoVisible = textoVisible,
+                reconocimiento = reconocimiento,
             )
         } catch (_: Throwable) {
             RecordSummary(
@@ -381,6 +415,10 @@ class NotificationLogStore(
                 packageName = "(linea invalida)",
                 appName = null,
                 title = null,
+                textoVisible = null,
+                reconocimiento = RegistroReconocimiento(
+                    categoria = CategoriaReconocimiento.OTRO_PAQUETE,
+                ),
             )
         }
     }

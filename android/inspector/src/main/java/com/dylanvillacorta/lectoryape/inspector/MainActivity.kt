@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Intent
+import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -31,8 +32,12 @@ class MainActivity : Activity() {
     private lateinit var store: NotificationLogStore
     private lateinit var txtAccessStatus: TextView
     private lateinit var txtCount: TextView
+    private lateinit var txtYapeStats: TextView
     private lateinit var txtEmpty: TextView
     private lateinit var listRecords: ListView
+    private lateinit var btnFilterTodas: Button
+    private lateinit var btnFilterYape: Button
+    private lateinit var btnFilterSinEsquema: Button
     private lateinit var adapter: RecordAdapter
 
     private val ioExecutor = Executors.newSingleThreadExecutor()
@@ -40,6 +45,7 @@ class MainActivity : Activity() {
     private val items = ArrayList<RecordSummary>()
     private val reloadInFlight = AtomicBoolean(false)
     private val reloadQueued = AtomicBoolean(false)
+    private var filtroActual: FiltroLista = FiltroLista.TODAS
 
     private val reloadRunnable = Runnable { reloadRecords() }
 
@@ -54,8 +60,17 @@ class MainActivity : Activity() {
         store = NotificationLogStore.getInstance(applicationContext)
         txtAccessStatus = findViewById(R.id.txtAccessStatus)
         txtCount = findViewById(R.id.txtCount)
+        txtYapeStats = findViewById(R.id.txtYapeStats)
         txtEmpty = findViewById(R.id.txtEmpty)
         listRecords = findViewById(R.id.listRecords)
+        btnFilterTodas = findViewById(R.id.btnFilterTodas)
+        btnFilterYape = findViewById(R.id.btnFilterYape)
+        btnFilterSinEsquema = findViewById(R.id.btnFilterSinEsquema)
+
+        btnFilterTodas.setOnClickListener { setFilter(FiltroLista.TODAS) }
+        btnFilterYape.setOnClickListener { setFilter(FiltroLista.SOLO_YAPE) }
+        btnFilterSinEsquema.setOnClickListener { setFilter(FiltroLista.SOLO_SIN_ESQUEMA) }
+        updateFilterButtons()
 
         adapter = RecordAdapter(items)
         listRecords.adapter = adapter
@@ -138,6 +153,26 @@ class MainActivity : Activity() {
         return flat.split(':').any { it == component.flattenToString() }
     }
 
+    private fun setFilter(nuevoFiltro: FiltroLista) {
+        if (filtroActual == nuevoFiltro) return
+        filtroActual = nuevoFiltro
+        updateFilterButtons()
+        scheduleReload(immediate = true)
+    }
+
+    private fun updateFilterButtons() {
+        val mapping = listOf(
+            btnFilterTodas to FiltroLista.TODAS,
+            btnFilterYape to FiltroLista.SOLO_YAPE,
+            btnFilterSinEsquema to FiltroLista.SOLO_SIN_ESQUEMA,
+        )
+        for ((button, filtro) in mapping) {
+            val selected = filtro == filtroActual
+            button.setTypeface(null, if (selected) Typeface.BOLD else Typeface.NORMAL)
+            button.alpha = if (selected) 1.0f else 0.6f
+        }
+    }
+
     private fun scheduleReload(immediate: Boolean) {
         mainHandler.removeCallbacks(reloadRunnable)
         if (immediate) {
@@ -153,15 +188,19 @@ class MainActivity : Activity() {
             reloadQueued.set(true)
             return
         }
+        val filtro = filtroActual
         ioExecutor.execute {
             try {
-                val page = store.readRecentSummariesPage(limit = NotificationLogStore.DEFAULT_UI_MAX_RECORDS)
+                val page = store.readRecentSummariesPage(
+                    limit = NotificationLogStore.DEFAULT_UI_MAX_RECORDS,
+                    filtro = filtro,
+                )
                 runOnUiThread {
                     if (isFinishing || isDestroyed) return@runOnUiThread
                     items.clear()
                     items.addAll(page.summariesNewestFirst)
                     adapter.notifyDataSetChanged()
-                    txtCount.text = if (page.totalCount > page.summariesNewestFirst.size) {
+                    txtCount.text = if (page.totalCount > page.summariesNewestFirst.size && filtro == FiltroLista.TODAS) {
                         getString(
                             R.string.records_count_capped,
                             page.totalCount,
@@ -170,7 +209,18 @@ class MainActivity : Activity() {
                     } else {
                         getString(R.string.records_count, page.totalCount)
                     }
-                    txtEmpty.visibility = if (page.totalCount == 0) View.VISIBLE else View.GONE
+                    txtYapeStats.text = getString(
+                        R.string.yape_stats,
+                        page.contadoresYape.reconocidas,
+                        page.contadoresYape.sinEsquema,
+                        page.contadoresYape.ignoradas,
+                    )
+                    if (page.summariesNewestFirst.isEmpty()) {
+                        txtEmpty.setText(if (page.totalCount == 0) R.string.empty_list else R.string.empty_filtered)
+                        txtEmpty.visibility = View.VISIBLE
+                    } else {
+                        txtEmpty.visibility = View.GONE
+                    }
                 }
             } finally {
                 reloadInFlight.set(false)
@@ -290,6 +340,7 @@ class MainActivity : Activity() {
     }
 
     private class ViewHolder(
+        val txtCategoria: TextView,
         val txtHeader: TextView,
         val txtApp: TextView,
         val txtTitle: TextView,
@@ -306,6 +357,7 @@ class MainActivity : Activity() {
                 view = LayoutInflater.from(context)
                     .inflate(R.layout.item_notification_record, parent, false)
                 holder = ViewHolder(
+                    txtCategoria = view.findViewById(R.id.txtItemCategoria),
                     txtHeader = view.findViewById(R.id.txtItemHeader),
                     txtApp = view.findViewById(R.id.txtItemApp),
                     txtTitle = view.findViewById(R.id.txtItemTitle),
@@ -317,6 +369,20 @@ class MainActivity : Activity() {
             }
 
             val item = getItem(position) ?: return view
+            val presentacion = InspectorReconocimiento.presentarFila(
+                reconocimiento = item.reconocimiento,
+                title = item.title,
+                textoVisible = item.textoVisible,
+            )
+
+            view.setBackgroundColor(presentacion.fondoColor)
+            if (presentacion.etiqueta != null) {
+                holder.txtCategoria.visibility = View.VISIBLE
+                holder.txtCategoria.text = presentacion.etiqueta
+                holder.txtCategoria.setTextColor(presentacion.etiquetaColor)
+            } else {
+                holder.txtCategoria.visibility = View.GONE
+            }
 
             val limaTime = formatDisplayTime(item.capturadoEnIso)
             holder.txtHeader.text = "$limaTime · ${item.evento}"
@@ -325,7 +391,7 @@ class MainActivity : Activity() {
             } else {
                 item.packageName
             }
-            holder.txtTitle.text = item.title ?: "(sin titulo)"
+            holder.txtTitle.text = presentacion.detalle
             return view
         }
 

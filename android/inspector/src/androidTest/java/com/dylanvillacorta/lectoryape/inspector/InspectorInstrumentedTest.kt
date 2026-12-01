@@ -19,6 +19,7 @@ import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -229,5 +230,47 @@ class InspectorInstrumentedTest {
             assertTrue("MainActivity debia mostrar 500 de 5000 registros", loaded)
         }
         store.clearSync()
+    }
+
+    @Test
+    fun logStore_legacyRecordsWithoutReconocimiento_areRecognizedInMemoryWithoutRewritingFile() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val testFile = File(context.filesDir, "test_legacy_b19.jsonl")
+        testFile.delete()
+
+        val legacyLines = listOf(
+            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:00:00-05:00","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264"}}}""",
+            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:01:00-05:00","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Yape","android.text":"Marta Rio* te yapeó S/ 5 desde otra billetera"}}}""",
+            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:02:00-05:00","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":true,"extras":{}}}""",
+            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:03:00-05:00","package_name":"com.whatsapp","app_name":"WhatsApp","notification":{"is_group_summary":false,"extras":{"android.title":"Hola"}}}""",
+        )
+        val originalContent = legacyLines.joinToString("\n") + "\n"
+        testFile.writeText(originalContent)
+
+        val store = NotificationLogStore(file = testFile)
+        val allPage = store.readRecentSummariesPage(limit = 500, filtro = FiltroLista.TODAS, permitirShell = false)
+        assertEquals(4, allPage.totalCount)
+        assertEquals(1, allPage.contadoresYape.reconocidas)
+        assertEquals(1, allPage.contadoresYape.sinEsquema)
+        assertEquals(1, allPage.contadoresYape.ignoradas)
+
+        // Newest first
+        assertEquals(CategoriaReconocimiento.OTRO_PAQUETE, allPage.summariesNewestFirst[0].reconocimiento.categoria)
+        assertEquals(CategoriaReconocimiento.RESUMEN_DE_GRUPO, allPage.summariesNewestFirst[1].reconocimiento.categoria)
+        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, allPage.summariesNewestFirst[2].reconocimiento.categoria)
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, allPage.summariesNewestFirst[3].reconocimiento.categoria)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", allPage.summariesNewestFirst[3].reconocimiento.esquemaId)
+        assertEquals("1.50", allPage.summariesNewestFirst[3].reconocimiento.monto)
+
+        val onlyYape = store.readRecentSummariesPage(limit = 500, filtro = FiltroLista.SOLO_YAPE, permitirShell = false)
+        assertEquals(3, onlyYape.summariesNewestFirst.size)
+
+        val onlyUnmatched = store.readRecentSummariesPage(limit = 500, filtro = FiltroLista.SOLO_SIN_ESQUEMA, permitirShell = false)
+        assertEquals(1, onlyUnmatched.summariesNewestFirst.size)
+        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, onlyUnmatched.summariesNewestFirst[0].reconocimiento.categoria)
+
+        // Archivo intacto (sin reescribir)
+        assertEquals(originalContent, testFile.readText())
+        testFile.delete()
     }
 }

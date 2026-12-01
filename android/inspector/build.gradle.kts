@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.android.application)
 }
 
-val versionFile: File = rootProject.file("../VERSION")
+val versionFile: File = file("VERSION")
 if (!versionFile.exists()) {
     throw GradleException("No se encontro el archivo VERSION en ${versionFile.absolutePath}")
 }
@@ -68,6 +68,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            buildConfigField("boolean", "ALLOW_SHELL_NOTIFICATIONS", "true")
         }
         release {
             isMinifyEnabled = false
@@ -75,10 +76,15 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            buildConfigField("boolean", "ALLOW_SHELL_NOTIFICATIONS", "false")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     compileOptions {
@@ -92,6 +98,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":esquemas"))
     testImplementation(libs.junit)
 
     androidTestImplementation(libs.androidx.test.core)

@@ -345,8 +345,13 @@ reales:
   ignora sin guardar ni cancelar.
 
 Para facilitar esta validación sin depender de Logcat ni modificar `LectorYape`, el módulo `android/inspector` generó un
-APK de diagnóstico separado (`LectorYape Inspector`, sin permisos de red) que captura en almacenamiento interno (JSON
-Lines) todas las notificaciones de todas las apps con sus metadatos, extras completos y `publicVersion`. En la Etapa 1,
+APK de diagnóstico separado (`LectorYape Inspector`, sin permisos de red, con versión propia en `android/inspector/VERSION`)
+que captura en almacenamiento interno (JSON Lines) todas las notificaciones de todas las apps con sus metadatos, extras
+completos y `publicVersion`. Desde la versión `0.2.0` (B19), el inspector integra el módulo compartido `:esquemas`
+(`ReconocedorNotificaciones` y `CatalogoEsquemas`) para adjuntar el objeto `reconocimiento` en cada captura `POSTED` o
+`ACTIVA_AL_CONECTAR` (y reconocer en memoria los registros previos sin reescribir el archivo), mostrar etiquetas
+accesibles, colores, filtros (`Todas`, `Solo Yape`, `Solo sin esquema`), contadores por categoría y un bloque de detalle
+sobre el JSON, además de declarar `<queries>` (`MAIN`/`LAUNCHER`) para resolver `app_name` en Android 11+. En la Etapa 1,
 el usuario lo instaló manualmente en el teléfono, concedió acceso a notificaciones, realizó yapes reales (incluyendo con
 pantalla bloqueada), exportó el archivo `.jsonl` desde la app y lo desinstaló al terminar el diagnóstico.
 
