@@ -34,6 +34,7 @@ func assertProblem(t *testing.T, rec *httptest.ResponseRecorder, expectedStatus 
 	t.Helper()
 	assert.Equal(t, expectedStatus, rec.Code)
 	assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 
 	var prob response.Problem
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &prob))
@@ -53,6 +54,7 @@ func TestHealthEndpoint(t *testing.T) {
 		router.ServeHTTP(rec, req)
 
 		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 		var body api.Salud
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
 		assert.Equal(t, api.Ok, body.Status)

@@ -28,6 +28,13 @@ const (
 	TokenLecturaScopes = "tokenLectura.Scopes"
 )
 
+// Defines values for EsquemaPago.
+const (
+	PAQUETESINESQUEMA       EsquemaPago = "PAQUETE_SIN_ESQUEMA"
+	YAPEPAGOCONCODIGOV1     EsquemaPago = "YAPE_PAGO_CON_CODIGO_V1"
+	YAPEPAGOOTRABILLETERAV1 EsquemaPago = "YAPE_PAGO_OTRA_BILLETERA_V1"
+)
+
 // Defines values for SaludStatus.
 const (
 	Ok SaludStatus = "ok"
@@ -42,6 +49,9 @@ type Dispositivo struct {
 	UltimoLatidoEn        time.Time          `json:"ultimo_latido_en"`
 	VersionApp            string             `json:"version_app"`
 }
+
+// EsquemaPago Identificador del esquema de notificación reconocido por la app.
+type EsquemaPago string
 
 // Estado defines model for Estado.
 type Estado struct {
@@ -70,25 +80,35 @@ type PaginaPagos struct {
 
 // Pago defines model for Pago.
 type Pago struct {
-	Clave      string             `json:"clave"`
-	DeviceId   openapi_types.UUID `json:"device_id"`
-	Monto      *string            `json:"monto"`
-	NotifKey   string             `json:"notif_key"`
-	PagadoEn   time.Time          `json:"pagado_en"`
-	PostTime   int64              `json:"post_time"`
-	RecibidoEn time.Time          `json:"recibido_en"`
-	Remitente  *string            `json:"remitente"`
-	Seq        int64              `json:"seq"`
-	TextoCrudo string             `json:"texto_crudo"`
+	Clave    string             `json:"clave"`
+	Codigo   *string            `json:"codigo"`
+	DeviceId openapi_types.UUID `json:"device_id"`
+
+	// Esquema Identificador del esquema de notificación reconocido por la app.
+	Esquema    EsquemaPago `json:"esquema"`
+	Monto      *string     `json:"monto"`
+	NotifKey   string      `json:"notif_key"`
+	PagadoEn   time.Time   `json:"pagado_en"`
+	PostTime   int64       `json:"post_time"`
+	RecibidoEn time.Time   `json:"recibido_en"`
+	Remitente  *string     `json:"remitente"`
+	Seq        int64       `json:"seq"`
+	TextoCrudo string      `json:"texto_crudo"`
 }
 
 // PagoNuevo defines model for PagoNuevo.
 type PagoNuevo struct {
-	// Clave Clave de idempotencia SHA-256 en hexadecimal minúsculas (64 caracteres).
+	// Clave Clave de idempotencia SHA-512 en hexadecimal minúsculas (128 caracteres), calculada como SHA-512(device_id + "|" + notif_key + "|" + post_time).
 	Clave string `json:"clave"`
+
+	// Codigo Código de seguridad de 3 dígitos extraído de la notificación, si el esquema lo incluye.
+	Codigo *string `json:"codigo"`
 
 	// DeviceId Identificador UUID del dispositivo Android.
 	DeviceId openapi_types.UUID `json:"device_id"`
+
+	// Esquema Identificador del esquema de notificación reconocido por la app.
+	Esquema EsquemaPago `json:"esquema"`
 
 	// Monto Monto decimal en texto con exactamente 2 decimales. Si está presente, debe ser mayor que 0 (validado por el servidor).
 	Monto *string `json:"monto"`
@@ -477,13 +497,41 @@ func HandlerWithOptions(si ServerInterface, options ChiServerOptions) http.Handl
 	return r
 }
 
-type NoAutorizadoApplicationProblemPlusJSONResponse Problema
+type NoAutorizadoResponseHeaders struct {
+	CacheControl string
+}
+type NoAutorizadoApplicationProblemPlusJSONResponse struct {
+	Body Problema
 
-type NoDisponibleApplicationProblemPlusJSONResponse Problema
+	Headers NoAutorizadoResponseHeaders
+}
 
-type ProhibidoApplicationProblemPlusJSONResponse Problema
+type NoDisponibleResponseHeaders struct {
+	CacheControl string
+}
+type NoDisponibleApplicationProblemPlusJSONResponse struct {
+	Body Problema
 
-type SolicitudInvalidaApplicationProblemPlusJSONResponse Problema
+	Headers NoDisponibleResponseHeaders
+}
+
+type ProhibidoResponseHeaders struct {
+	CacheControl string
+}
+type ProhibidoApplicationProblemPlusJSONResponse struct {
+	Body Problema
+
+	Headers ProhibidoResponseHeaders
+}
+
+type SolicitudInvalidaResponseHeaders struct {
+	CacheControl string
+}
+type SolicitudInvalidaApplicationProblemPlusJSONResponse struct {
+	Body Problema
+
+	Headers SolicitudInvalidaResponseHeaders
+}
 
 type ObtenerSaludRequestObject struct {
 }
@@ -492,13 +540,21 @@ type ObtenerSaludResponseObject interface {
 	VisitObtenerSaludResponse(w http.ResponseWriter) error
 }
 
-type ObtenerSalud200JSONResponse Salud
+type ObtenerSalud200ResponseHeaders struct {
+	CacheControl string
+}
+
+type ObtenerSalud200JSONResponse struct {
+	Body    Salud
+	Headers ObtenerSalud200ResponseHeaders
+}
 
 func (response ObtenerSalud200JSONResponse) VisitObtenerSaludResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(200)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ObtenerSalud503ApplicationProblemPlusJSONResponse struct {
@@ -507,9 +563,10 @@ type ObtenerSalud503ApplicationProblemPlusJSONResponse struct {
 
 func (response ObtenerSalud503ApplicationProblemPlusJSONResponse) VisitObtenerSaludResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(503)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ObtenerEstadoRequestObject struct {
@@ -519,13 +576,21 @@ type ObtenerEstadoResponseObject interface {
 	VisitObtenerEstadoResponse(w http.ResponseWriter) error
 }
 
-type ObtenerEstado200JSONResponse Estado
+type ObtenerEstado200ResponseHeaders struct {
+	CacheControl string
+}
+
+type ObtenerEstado200JSONResponse struct {
+	Body    Estado
+	Headers ObtenerEstado200ResponseHeaders
+}
 
 func (response ObtenerEstado200JSONResponse) VisitObtenerEstadoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(200)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ObtenerEstado401ApplicationProblemPlusJSONResponse struct {
@@ -534,9 +599,10 @@ type ObtenerEstado401ApplicationProblemPlusJSONResponse struct {
 
 func (response ObtenerEstado401ApplicationProblemPlusJSONResponse) VisitObtenerEstadoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(401)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ObtenerEstado403ApplicationProblemPlusJSONResponse struct {
@@ -545,9 +611,10 @@ type ObtenerEstado403ApplicationProblemPlusJSONResponse struct {
 
 func (response ObtenerEstado403ApplicationProblemPlusJSONResponse) VisitObtenerEstadoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(403)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type RegistrarLatidoRequestObject struct {
@@ -558,10 +625,16 @@ type RegistrarLatidoResponseObject interface {
 	VisitRegistrarLatidoResponse(w http.ResponseWriter) error
 }
 
+type RegistrarLatido204ResponseHeaders struct {
+	CacheControl string
+}
+
 type RegistrarLatido204Response struct {
+	Headers RegistrarLatido204ResponseHeaders
 }
 
 func (response RegistrarLatido204Response) VisitRegistrarLatidoResponse(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(204)
 	return nil
 }
@@ -572,9 +645,10 @@ type RegistrarLatido400ApplicationProblemPlusJSONResponse struct {
 
 func (response RegistrarLatido400ApplicationProblemPlusJSONResponse) VisitRegistrarLatidoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(400)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type RegistrarLatido401ApplicationProblemPlusJSONResponse struct {
@@ -583,9 +657,10 @@ type RegistrarLatido401ApplicationProblemPlusJSONResponse struct {
 
 func (response RegistrarLatido401ApplicationProblemPlusJSONResponse) VisitRegistrarLatidoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(401)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type RegistrarLatido403ApplicationProblemPlusJSONResponse struct {
@@ -594,9 +669,10 @@ type RegistrarLatido403ApplicationProblemPlusJSONResponse struct {
 
 func (response RegistrarLatido403ApplicationProblemPlusJSONResponse) VisitRegistrarLatidoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(403)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ListarPagosRequestObject struct {
@@ -607,13 +683,21 @@ type ListarPagosResponseObject interface {
 	VisitListarPagosResponse(w http.ResponseWriter) error
 }
 
-type ListarPagos200JSONResponse PaginaPagos
+type ListarPagos200ResponseHeaders struct {
+	CacheControl string
+}
+
+type ListarPagos200JSONResponse struct {
+	Body    PaginaPagos
+	Headers ListarPagos200ResponseHeaders
+}
 
 func (response ListarPagos200JSONResponse) VisitListarPagosResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(200)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ListarPagos400ApplicationProblemPlusJSONResponse struct {
@@ -622,9 +706,10 @@ type ListarPagos400ApplicationProblemPlusJSONResponse struct {
 
 func (response ListarPagos400ApplicationProblemPlusJSONResponse) VisitListarPagosResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(400)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ListarPagos401ApplicationProblemPlusJSONResponse struct {
@@ -633,9 +718,10 @@ type ListarPagos401ApplicationProblemPlusJSONResponse struct {
 
 func (response ListarPagos401ApplicationProblemPlusJSONResponse) VisitListarPagosResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(401)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type ListarPagos403ApplicationProblemPlusJSONResponse struct {
@@ -644,9 +730,10 @@ type ListarPagos403ApplicationProblemPlusJSONResponse struct {
 
 func (response ListarPagos403ApplicationProblemPlusJSONResponse) VisitListarPagosResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(403)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type RegistrarPagoRequestObject struct {
@@ -657,22 +744,38 @@ type RegistrarPagoResponseObject interface {
 	VisitRegistrarPagoResponse(w http.ResponseWriter) error
 }
 
-type RegistrarPago200JSONResponse ResultadoPago
+type RegistrarPago200ResponseHeaders struct {
+	CacheControl string
+}
+
+type RegistrarPago200JSONResponse struct {
+	Body    ResultadoPago
+	Headers RegistrarPago200ResponseHeaders
+}
 
 func (response RegistrarPago200JSONResponse) VisitRegistrarPagoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(200)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
-type RegistrarPago201JSONResponse ResultadoPago
+type RegistrarPago201ResponseHeaders struct {
+	CacheControl string
+}
+
+type RegistrarPago201JSONResponse struct {
+	Body    ResultadoPago
+	Headers RegistrarPago201ResponseHeaders
+}
 
 func (response RegistrarPago201JSONResponse) VisitRegistrarPagoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(201)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type RegistrarPago400ApplicationProblemPlusJSONResponse struct {
@@ -681,9 +784,10 @@ type RegistrarPago400ApplicationProblemPlusJSONResponse struct {
 
 func (response RegistrarPago400ApplicationProblemPlusJSONResponse) VisitRegistrarPagoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(400)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type RegistrarPago401ApplicationProblemPlusJSONResponse struct {
@@ -692,9 +796,10 @@ type RegistrarPago401ApplicationProblemPlusJSONResponse struct {
 
 func (response RegistrarPago401ApplicationProblemPlusJSONResponse) VisitRegistrarPagoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(401)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 type RegistrarPago403ApplicationProblemPlusJSONResponse struct {
@@ -703,9 +808,10 @@ type RegistrarPago403ApplicationProblemPlusJSONResponse struct {
 
 func (response RegistrarPago403ApplicationProblemPlusJSONResponse) VisitRegistrarPagoResponse(w http.ResponseWriter) error {
 	w.Header().Set("Content-Type", "application/problem+json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
 	w.WriteHeader(403)
 
-	return json.NewEncoder(w).Encode(response)
+	return json.NewEncoder(w).Encode(response.Body)
 }
 
 // StrictServerInterface represents all server handlers.
@@ -895,60 +1001,66 @@ func (sh *strictHandler) RegistrarPago(w http.ResponseWriter, r *http.Request) {
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
 
-	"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",
+	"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",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file

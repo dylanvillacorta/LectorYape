@@ -42,8 +42,14 @@ func init() {
 	pagoDescPostTime := pagoFields[4].Descriptor()
 	// pago.PostTimeValidator is a validator for the "post_time" field. It is called by the builders before save.
 	pago.PostTimeValidator = pagoDescPostTime.Validators[0].(func(int64) error)
+	// pagoDescEsquema is the schema descriptor for esquema field.
+	pagoDescEsquema := pagoFields[8].Descriptor()
+	// pago.DefaultEsquema holds the default value on creation for the esquema field.
+	pago.DefaultEsquema = pagoDescEsquema.Default.(string)
+	// pago.EsquemaValidator is a validator for the "esquema" field. It is called by the builders before save.
+	pago.EsquemaValidator = pagoDescEsquema.Validators[0].(func(string) error)
 	// pagoDescRecibidoEn is the schema descriptor for recibido_en field.
-	pagoDescRecibidoEn := pagoFields[8].Descriptor()
+	pagoDescRecibidoEn := pagoFields[10].Descriptor()
 	// pago.DefaultRecibidoEn holds the default value on creation for the recibido_en field.
 	pago.DefaultRecibidoEn = pagoDescRecibidoEn.Default.(func() time.Time)
 }

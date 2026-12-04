@@ -2,8 +2,6 @@ package pagos
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/ent"
+	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
 	"github.com/stretchr/testify/assert"
@@ -68,24 +67,36 @@ func setupCleanPagosDB(t *testing.T) (*ent.Client, func(context.Context) int) {
 	return client, countPagos
 }
 
-func makeClave(seed string) string {
-	sum := sha256.Sum256([]byte(seed))
-	return hex.EncodeToString(sum[:])
-}
-
 func makePagoInput(seed string) RegistrarPagoInput {
+	deviceID := "550e8400-e29b-41d4-a716-446655440000"
+	notifKey := "0|com.bcp.innovacxion.yapeapp|" + seed
+	postTime := int64(1732633500000)
 	remitente := "Juan Perez"
 	monto := "25.00"
+	codigo := "482"
 	return RegistrarPagoInput{
-		Clave:      makeClave(seed),
-		DeviceID:   "550e8400-e29b-41d4-a716-446655440000",
-		NotifKey:   "0|com.bcp.innovacxion.yapeapp|" + seed,
-		PostTime:   1732633500000,
+		Clave:      CalcularClave(deviceID, notifKey, postTime),
+		DeviceID:   deviceID,
+		NotifKey:   notifKey,
+		PostTime:   postTime,
 		PagadoEn:   time.Date(2026, 11, 26, 10, 5, 0, 0, time.FixedZone("PET", -5*3600)),
 		Remitente:  &remitente,
 		Monto:      &monto,
-		TextoCrudo: "Yape! Juan Perez te envió un pago por S/ 25.00",
+		Codigo:     &codigo,
+		Esquema:    api.YAPEPAGOCONCODIGOV1,
+		TextoCrudo: "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482",
 	}
+}
+
+func TestService_ValidacionClaveSHA512(t *testing.T) {
+	svc := NewService(nil)
+	ctx := context.Background()
+
+	in := makePagoInput("clave-mismatch")
+	in.Clave = CalcularClave(in.DeviceID, "otro-notif-key", in.PostTime)
+
+	_, err := svc.RegistrarPago(ctx, in)
+	require.ErrorIs(t, err, ErrClaveInvalida)
 }
 
 func TestService_ValidacionMonto(t *testing.T) {

@@ -95,6 +95,7 @@ func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pin
 	}
 
 	r := chi.NewRouter()
+	r.Use(middleware.CacheControlNoStore)
 	r.Use(middleware.RecoverPanic(logger))
 	r.Use(validator)
 	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {

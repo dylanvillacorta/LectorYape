@@ -34,6 +34,9 @@ paths:
       responses:
         "200":
           description: Servidor y base de datos operativos.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -62,17 +65,22 @@ paths:
             schema:
               $ref: "#/components/schemas/PagoNuevo"
             example:
-              clave: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              clave: "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145"
               device_id: "550e8400-e29b-41d4-a716-446655440000"
               notif_key: "0|com.bcp.innovacxion.yapeapp|1001|null|10234"
               post_time: 1732633500000
               pagado_en: "2026-11-26T10:05:00-05:00"
               remitente: "Juan Perez"
               monto: "25.00"
-              texto_crudo: "Yape! Juan Perez te envió un pago por S/ 25.00"
+              codigo: "482"
+              esquema: "YAPE_PAGO_CON_CODIGO_V1"
+              texto_crudo: "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482"
       responses:
         "201":
           description: Pago registrado por primera vez.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -82,6 +90,9 @@ paths:
                 duplicado: false
         "200":
           description: Pago ya registrado previamente con la misma clave de idempotencia.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -129,6 +140,9 @@ paths:
       responses:
         "200":
           description: Página de pagos ordenados por secuencia.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -136,15 +150,17 @@ paths:
               example:
                 pagos:
                   - seq: 123
-                    clave: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+                    clave: "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145"
                     device_id: "550e8400-e29b-41d4-a716-446655440000"
                     notif_key: "0|com.bcp.innovacxion.yapeapp|1001|null|10234"
                     post_time: 1732633500000
                     remitente: "Juan Perez"
                     monto: "25.00"
+                    codigo: "482"
+                    esquema: "YAPE_PAGO_CON_CODIGO_V1"
                     pagado_en: "2026-11-26T10:05:00-05:00"
                     recibido_en: "2026-11-26T10:05:02-05:00"
-                    texto_crudo: "Yape! Juan Perez te envió un pago por S/ 25.00"
+                    texto_crudo: "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482"
                 siguiente: 123
                 hay_mas: false
         "400":
@@ -179,6 +195,9 @@ paths:
       responses:
         "204":
           description: Latido registrado sin contenido en la respuesta.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
         "400":
           $ref: "#/components/responses/SolicitudInvalida"
         "401":
@@ -200,6 +219,9 @@ paths:
       responses:
         "200":
           description: Estado actual del servidor y de los dispositivos.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
           content:
             application/json:
               schema:
@@ -230,9 +252,21 @@ components:
       scheme: bearer
       description: Token estático de lectura para consumidores (`TOKEN_LECTURA`). Un token de app responde 403; sin token o inválido responde 401.
 
+  headers:
+    CacheControlNoStore:
+      description: Impide el almacenamiento en caché de cualquier respuesta del servidor.
+      required: true
+      schema:
+        type: string
+        enum:
+          - no-store
+
   responses:
     SolicitudInvalida:
       description: Petición inválida o parámetros/cuerpo fuera de esquema.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
       content:
         application/problem+json:
           schema:
@@ -244,6 +278,9 @@ components:
             detail: "El campo monto debe tener formato decimal con 2 decimales y ser mayor que 0."
     NoAutorizado:
       description: Token ausente o inválido.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
       content:
         application/problem+json:
           schema:
@@ -255,6 +292,9 @@ components:
             detail: "Falta el token Bearer o es inválido."
     Prohibido:
       description: Token válido pero sin permisos para este endpoint (por ejemplo, token de lectura en endpoint de app o viceversa).
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
       content:
         application/problem+json:
           schema:
@@ -266,6 +306,9 @@ components:
             detail: "El token proporcionado no tiene permisos para esta operación."
     NoDisponible:
       description: Servicio no disponible (fallo de conectividad con la base de datos).
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
       content:
         application/problem+json:
           schema:
@@ -289,6 +332,14 @@ components:
             - ok
           example: ok
 
+    EsquemaPago:
+      type: string
+      enum:
+        - YAPE_PAGO_CON_CODIGO_V1
+        - YAPE_PAGO_OTRA_BILLETERA_V1
+        - PAQUETE_SIN_ESQUEMA
+      description: Identificador del esquema de notificación reconocido por la app.
+
     PagoNuevo:
       type: object
       additionalProperties: false
@@ -298,12 +349,13 @@ components:
         - notif_key
         - post_time
         - pagado_en
+        - esquema
         - texto_crudo
       properties:
         clave:
           type: string
-          pattern: "^[0-9a-f]{64}$"
-          description: Clave de idempotencia SHA-256 en hexadecimal minúsculas (64 caracteres).
+          pattern: "^[0-9a-f]{128}$"
+          description: Clave de idempotencia SHA-512 en hexadecimal minúsculas (128 caracteres), calculada como SHA-512(device_id + "|" + notif_key + "|" + post_time).
         device_id:
           type: string
           format: uuid
@@ -329,6 +381,13 @@ components:
           nullable: true
           pattern: "^[0-9]+\\.[0-9]{2}$"
           description: Monto decimal en texto con exactamente 2 decimales. Si está presente, debe ser mayor que 0 (validado por el servidor).
+        codigo:
+          type: string
+          nullable: true
+          pattern: "^[0-9]{3}$"
+          description: Código de seguridad de 3 dígitos extraído de la notificación, si el esquema lo incluye.
+        esquema:
+          $ref: "#/components/schemas/EsquemaPago"
         texto_crudo:
           type: string
           description: Texto completo de la notificación original.
@@ -358,6 +417,7 @@ components:
         - device_id
         - notif_key
         - post_time
+        - esquema
         - pagado_en
         - recibido_en
         - texto_crudo
@@ -368,7 +428,7 @@ components:
           minimum: 1
         clave:
           type: string
-          pattern: "^[0-9a-f]{64}$"
+          pattern: "^[0-9a-f]{128}$"
         device_id:
           type: string
           format: uuid
@@ -385,6 +445,12 @@ components:
           type: string
           nullable: true
           pattern: "^[0-9]+\\.[0-9]{2}$"
+        codigo:
+          type: string
+          nullable: true
+          pattern: "^[0-9]{3}$"
+        esquema:
+          $ref: "#/components/schemas/EsquemaPago"
         pagado_en:
           type: string
           format: date-time

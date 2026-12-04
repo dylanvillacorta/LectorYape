@@ -32,6 +32,8 @@ var (
 		{Name: "post_time", Type: field.TypeInt64},
 		{Name: "remitente", Type: field.TypeString, Nullable: true, Size: 2147483647},
 		{Name: "monto", Type: field.TypeOther, Nullable: true, SchemaType: map[string]string{"postgres": "numeric(12,2)"}},
+		{Name: "codigo", Type: field.TypeString, Nullable: true, Size: 2147483647},
+		{Name: "esquema", Type: field.TypeString, Size: 2147483647, Default: "PAQUETE_SIN_ESQUEMA"},
 		{Name: "pagado_en", Type: field.TypeTime, SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "recibido_en", Type: field.TypeTime, Default: "now()", SchemaType: map[string]string{"postgres": "timestamptz"}},
 		{Name: "texto_crudo", Type: field.TypeString, Size: 2147483647},
@@ -70,5 +72,8 @@ func init() {
 	}
 	PagosSecuenciaTable.Annotation = &entsql.Annotation{
 		Table: "pagos_secuencia",
+	}
+	PagosSecuenciaTable.Annotation.Checks = map[string]string{
+		"pagos_secuencia_id_check": "id = 1",
 	}
 }

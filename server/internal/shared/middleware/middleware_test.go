@@ -56,7 +56,7 @@ func TestOpenAPIValidator_Auth(t *testing.T) {
 	h := setupValidatorHandler(t)
 
 	validLatido := `{"device_id":"550e8400-e29b-41d4-a716-446655440000","version_app":"0.1.0","pendientes":0,"permiso_notificaciones":true}`
-	validPago := `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"Yape! Juan te envió S/ 10.00"}`
+	validPago := `{"clave":"eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"YAPE_PAGO_CON_CODIGO_V1","texto_crudo":"Yape! Juan te envió S/ 10.00"}`
 
 	t.Run("sin token responde 401", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/v1/latidos", bytes.NewBufferString(validLatido))
@@ -199,18 +199,18 @@ func TestOpenAPIValidator_RequestValidation(t *testing.T) {
 
 	t.Run("campos con tipo incorrecto responden 400 RFC 7807", func(t *testing.T) {
 		badPost(t, "/v1/latidos", `{"device_id":"550e8400-e29b-41d4-a716-446655440000","version_app":"0.1.0","pendientes":"no-es-entero","permiso_notificaciones":true}`, "application/json")
-		badPost(t, "/v1/pagos", `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":"mal","pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"txt"}`, "application/json")
+		badPost(t, "/v1/pagos", `{"clave":"eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":"mal","pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`, "application/json")
 	})
 
 	t.Run("propiedades adicionales responden 400 RFC 7807", func(t *testing.T) {
 		badPost(t, "/v1/latidos", `{"device_id":"550e8400-e29b-41d4-a716-446655440000","version_app":"0.1.0","pendientes":0,"permiso_notificaciones":true,"extra":"no-permitido"}`, "application/json")
-		badPost(t, "/v1/pagos", `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"txt","extra":123}`, "application/json")
+		badPost(t, "/v1/pagos", `{"clave":"eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt","extra":123}`, "application/json")
 	})
 
 	t.Run("formato UUID, clave y monto inválidos responden 400 RFC 7807", func(t *testing.T) {
 		badPost(t, "/v1/latidos", `{"device_id":"no-uuid","version_app":"0.1.0","pendientes":0,"permiso_notificaciones":true}`, "application/json")
-		badPost(t, "/v1/pagos", `{"clave":"corta","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"txt"}`, "application/json")
-		badPost(t, "/v1/pagos", `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"25.5","texto_crudo":"txt"}`, "application/json")
+		badPost(t, "/v1/pagos", `{"clave":"corta","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`, "application/json")
+		badPost(t, "/v1/pagos", `{"clave":"eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"25.5","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`, "application/json")
 	})
 
 	t.Run("parámetros desde y limite fuera de rango o inválidos responden 400 RFC 7807", func(t *testing.T) {
@@ -269,4 +269,16 @@ func TestRecoverPanic_NoTokenInLogs(t *testing.T) {
 	assertProblemResponse(t, rec, http.StatusInternalServerError)
 	assert.NotContains(t, logBuf.String(), testTokenLectura)
 	assert.NotContains(t, logBuf.String(), "Authorization")
+}
+
+func TestCacheControlNoStore(t *testing.T) {
+	h := middleware.CacheControlNoStore(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	req := httptest.NewRequest(http.MethodPost, "/v1/latidos", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusNoContent, rec.Code)
+	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
 }

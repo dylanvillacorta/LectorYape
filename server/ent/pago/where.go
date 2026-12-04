@@ -85,6 +85,16 @@ func Monto(v decimal.Decimal) predicate.Pago {
 	return predicate.Pago(sql.FieldEQ(FieldMonto, v))
 }
 
+// Codigo applies equality check predicate on the "codigo" field. It's identical to CodigoEQ.
+func Codigo(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldEQ(FieldCodigo, v))
+}
+
+// Esquema applies equality check predicate on the "esquema" field. It's identical to EsquemaEQ.
+func Esquema(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldEQ(FieldEsquema, v))
+}
+
 // PagadoEn applies equality check predicate on the "pagado_en" field. It's identical to PagadoEnEQ.
 func PagadoEn(v time.Time) predicate.Pago {
 	return predicate.Pago(sql.FieldEQ(FieldPagadoEn, v))
@@ -458,6 +468,146 @@ func MontoIsNil() predicate.Pago {
 // MontoNotNil applies the NotNil predicate on the "monto" field.
 func MontoNotNil() predicate.Pago {
 	return predicate.Pago(sql.FieldNotNull(FieldMonto))
+}
+
+// CodigoEQ applies the EQ predicate on the "codigo" field.
+func CodigoEQ(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldEQ(FieldCodigo, v))
+}
+
+// CodigoNEQ applies the NEQ predicate on the "codigo" field.
+func CodigoNEQ(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldNEQ(FieldCodigo, v))
+}
+
+// CodigoIn applies the In predicate on the "codigo" field.
+func CodigoIn(vs ...string) predicate.Pago {
+	return predicate.Pago(sql.FieldIn(FieldCodigo, vs...))
+}
+
+// CodigoNotIn applies the NotIn predicate on the "codigo" field.
+func CodigoNotIn(vs ...string) predicate.Pago {
+	return predicate.Pago(sql.FieldNotIn(FieldCodigo, vs...))
+}
+
+// CodigoGT applies the GT predicate on the "codigo" field.
+func CodigoGT(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldGT(FieldCodigo, v))
+}
+
+// CodigoGTE applies the GTE predicate on the "codigo" field.
+func CodigoGTE(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldGTE(FieldCodigo, v))
+}
+
+// CodigoLT applies the LT predicate on the "codigo" field.
+func CodigoLT(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldLT(FieldCodigo, v))
+}
+
+// CodigoLTE applies the LTE predicate on the "codigo" field.
+func CodigoLTE(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldLTE(FieldCodigo, v))
+}
+
+// CodigoContains applies the Contains predicate on the "codigo" field.
+func CodigoContains(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldContains(FieldCodigo, v))
+}
+
+// CodigoHasPrefix applies the HasPrefix predicate on the "codigo" field.
+func CodigoHasPrefix(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldHasPrefix(FieldCodigo, v))
+}
+
+// CodigoHasSuffix applies the HasSuffix predicate on the "codigo" field.
+func CodigoHasSuffix(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldHasSuffix(FieldCodigo, v))
+}
+
+// CodigoIsNil applies the IsNil predicate on the "codigo" field.
+func CodigoIsNil() predicate.Pago {
+	return predicate.Pago(sql.FieldIsNull(FieldCodigo))
+}
+
+// CodigoNotNil applies the NotNil predicate on the "codigo" field.
+func CodigoNotNil() predicate.Pago {
+	return predicate.Pago(sql.FieldNotNull(FieldCodigo))
+}
+
+// CodigoEqualFold applies the EqualFold predicate on the "codigo" field.
+func CodigoEqualFold(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldEqualFold(FieldCodigo, v))
+}
+
+// CodigoContainsFold applies the ContainsFold predicate on the "codigo" field.
+func CodigoContainsFold(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldContainsFold(FieldCodigo, v))
+}
+
+// EsquemaEQ applies the EQ predicate on the "esquema" field.
+func EsquemaEQ(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldEQ(FieldEsquema, v))
+}
+
+// EsquemaNEQ applies the NEQ predicate on the "esquema" field.
+func EsquemaNEQ(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldNEQ(FieldEsquema, v))
+}
+
+// EsquemaIn applies the In predicate on the "esquema" field.
+func EsquemaIn(vs ...string) predicate.Pago {
+	return predicate.Pago(sql.FieldIn(FieldEsquema, vs...))
+}
+
+// EsquemaNotIn applies the NotIn predicate on the "esquema" field.
+func EsquemaNotIn(vs ...string) predicate.Pago {
+	return predicate.Pago(sql.FieldNotIn(FieldEsquema, vs...))
+}
+
+// EsquemaGT applies the GT predicate on the "esquema" field.
+func EsquemaGT(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldGT(FieldEsquema, v))
+}
+
+// EsquemaGTE applies the GTE predicate on the "esquema" field.
+func EsquemaGTE(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldGTE(FieldEsquema, v))
+}
+
+// EsquemaLT applies the LT predicate on the "esquema" field.
+func EsquemaLT(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldLT(FieldEsquema, v))
+}
+
+// EsquemaLTE applies the LTE predicate on the "esquema" field.
+func EsquemaLTE(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldLTE(FieldEsquema, v))
+}
+
+// EsquemaContains applies the Contains predicate on the "esquema" field.
+func EsquemaContains(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldContains(FieldEsquema, v))
+}
+
+// EsquemaHasPrefix applies the HasPrefix predicate on the "esquema" field.
+func EsquemaHasPrefix(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldHasPrefix(FieldEsquema, v))
+}
+
+// EsquemaHasSuffix applies the HasSuffix predicate on the "esquema" field.
+func EsquemaHasSuffix(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldHasSuffix(FieldEsquema, v))
+}
+
+// EsquemaEqualFold applies the EqualFold predicate on the "esquema" field.
+func EsquemaEqualFold(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldEqualFold(FieldEsquema, v))
+}
+
+// EsquemaContainsFold applies the ContainsFold predicate on the "esquema" field.
+func EsquemaContainsFold(v string) predicate.Pago {
+	return predicate.Pago(sql.FieldContainsFold(FieldEsquema, v))
 }
 
 // PagadoEnEQ applies the EQ predicate on the "pagado_en" field.
