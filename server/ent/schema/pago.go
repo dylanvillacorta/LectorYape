@@ -50,6 +50,12 @@ func (Pago) Fields() []ent.Field {
 			}).
 			Optional().
 			Nillable(),
+		field.Text("codigo").
+			Optional().
+			Nillable(),
+		field.Text("esquema").
+			NotEmpty().
+			Default("PAQUETE_SIN_ESQUEMA"),
 		field.Time("pagado_en").
 			SchemaType(map[string]string{
 				dialect.Postgres: "timestamptz",

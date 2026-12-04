@@ -2,17 +2,19 @@ package pagos
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/ent"
+	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
 	"github.com/stretchr/testify/assert"
@@ -68,24 +70,71 @@ func setupCleanPagosDB(t *testing.T) (*ent.Client, func(context.Context) int) {
 	return client, countPagos
 }
 
-func makeClave(seed string) string {
-	sum := sha256.Sum256([]byte(seed))
-	return hex.EncodeToString(sum[:])
-}
-
 func makePagoInput(seed string) RegistrarPagoInput {
+	deviceID := "550e8400-e29b-41d4-a716-446655440000"
+	notifKey := "0|com.bcp.innovacxion.yapeapp|" + seed
+	postTime := int64(1732633500000)
 	remitente := "Juan Perez"
 	monto := "25.00"
+	codigo := "482"
 	return RegistrarPagoInput{
-		Clave:      makeClave(seed),
-		DeviceID:   "550e8400-e29b-41d4-a716-446655440000",
-		NotifKey:   "0|com.bcp.innovacxion.yapeapp|" + seed,
-		PostTime:   1732633500000,
+		Clave:      CalcularClave(deviceID, notifKey, postTime),
+		DeviceID:   deviceID,
+		NotifKey:   notifKey,
+		PostTime:   postTime,
 		PagadoEn:   time.Date(2026, 11, 26, 10, 5, 0, 0, time.FixedZone("PET", -5*3600)),
 		Remitente:  &remitente,
 		Monto:      &monto,
-		TextoCrudo: "Yape! Juan Perez te envió un pago por S/ 25.00",
+		Codigo:     &codigo,
+		Esquema:    api.YAPEPAGOCONCODIGOV1,
+		TextoCrudo: "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482",
 	}
+}
+
+func TestService_ValidacionClaveSHA512(t *testing.T) {
+	svc := NewService(nil)
+	ctx := context.Background()
+
+	t.Run("clave calculada coincide exactamente con SHA-512 UTF-8 de device_id|notif_key|post_time", func(t *testing.T) {
+		deviceID := "550e8400-e29b-41d4-a716-446655440000"
+		notifKey := "0|com.bcp.innovacxion.yapeapp|1001|José|ñandú|💰|10234"
+		for _, postTime := range []int64{0, 1732633500000} {
+			expectedBytes := sha512.Sum512([]byte(fmt.Sprintf("%s|%s|%d", deviceID, notifKey, postTime)))
+			expectedHex := hex.EncodeToString(expectedBytes[:])
+			got := CalcularClave(deviceID, notifKey, postTime)
+			assert.Equal(t, expectedHex, got)
+			assert.Len(t, got, 128)
+			assert.Equal(t, strings.ToLower(got), got)
+		}
+	})
+
+	t.Run("clave de otro notif_key rechazada", func(t *testing.T) {
+		in := makePagoInput("clave-mismatch")
+		in.Clave = CalcularClave(in.DeviceID, "otro-notif-key", in.PostTime)
+
+		_, err := svc.RegistrarPago(ctx, in)
+		require.ErrorIs(t, err, ErrClaveInvalida)
+	})
+
+	t.Run("clave en mayúsculas rechazada", func(t *testing.T) {
+		in := makePagoInput("clave-uppercase")
+		in.Clave = strings.ToUpper(in.Clave)
+
+		_, err := svc.RegistrarPago(ctx, in)
+		require.ErrorIs(t, err, ErrClaveInvalida)
+	})
+
+	t.Run("post_time=0 formateado sin ceros ni signo", func(t *testing.T) {
+		in := makePagoInput("post-time-zero")
+		in.PostTime = 0
+		sumZero := sha512.Sum512([]byte(in.DeviceID + "|" + in.NotifKey + "|0"))
+		assert.Equal(t, hex.EncodeToString(sumZero[:]), CalcularClave(in.DeviceID, in.NotifKey, 0))
+
+		sumPadded := sha512.Sum512([]byte(in.DeviceID + "|" + in.NotifKey + "|00"))
+		in.Clave = hex.EncodeToString(sumPadded[:])
+		_, err := svc.RegistrarPago(ctx, in)
+		require.ErrorIs(t, err, ErrClaveInvalida)
+	})
 }
 
 func TestService_ValidacionMonto(t *testing.T) {
@@ -310,14 +359,28 @@ func TestIntegracion_ViolacionUniqueIdempotencyKeyEnCarrera(t *testing.T) {
 	assert.Equal(t, int64(1), res1.Seq)
 	assert.False(t, res1.Duplicado)
 
-	// Simula que el INSERT choca contra UNIQUE(idempotency_key): debe hacer rollback sin consumir seq y resolver como duplicado.
+	// Simula que el INSERT choca contra UNIQUE(idempotency_key) con otro codigo/esquema:
+	// debe hacer rollback sin consumir seq, resolver como duplicado y no modificar la fila original.
 	svcCarrera := NewService(client)
 	svcCarrera.skipIdempotencyCheck = true
+	dupDistinto := input
+	otroCodigo := "999"
+	dupDistinto.Codigo = &otroCodigo
+	dupDistinto.Esquema = api.PAQUETESINESQUEMA
+	dupDistinto.TextoCrudo = "Texto distinto en carrera"
 
-	resDup, err := svcCarrera.RegistrarPago(ctx, input)
+	resDup, err := svcCarrera.RegistrarPago(ctx, dupDistinto)
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), resDup.Seq)
 	assert.True(t, resDup.Duplicado)
+
+	pagina, err := svc.ListarPagos(ctx, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, pagina.Pagos, 1)
+	require.NotNil(t, pagina.Pagos[0].Codigo)
+	assert.Equal(t, "482", *pagina.Pagos[0].Codigo)
+	assert.Equal(t, api.YAPEPAGOCONCODIGOV1, pagina.Pagos[0].Esquema)
+	assert.Equal(t, input.TextoCrudo, pagina.Pagos[0].TextoCrudo)
 
 	res2, err := svc.RegistrarPago(ctx, makePagoInput("carrera-unique-2"))
 	require.NoError(t, err)

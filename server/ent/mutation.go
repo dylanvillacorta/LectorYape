@@ -575,6 +575,8 @@ type PagoMutation struct {
 	addpost_time    *int64
 	remitente       *string
 	monto           *decimal.Decimal
+	codigo          *string
+	esquema         *string
 	pagado_en       *time.Time
 	recibido_en     *time.Time
 	texto_crudo     *string
@@ -950,6 +952,91 @@ func (m *PagoMutation) ResetMonto() {
 	delete(m.clearedFields, pago.FieldMonto)
 }
 
+// SetCodigo sets the "codigo" field.
+func (m *PagoMutation) SetCodigo(s string) {
+	m.codigo = &s
+}
+
+// Codigo returns the value of the "codigo" field in the mutation.
+func (m *PagoMutation) Codigo() (r string, exists bool) {
+	v := m.codigo
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldCodigo returns the old "codigo" field's value of the Pago entity.
+// If the Pago object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PagoMutation) OldCodigo(ctx context.Context) (v *string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldCodigo is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldCodigo requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldCodigo: %w", err)
+	}
+	return oldValue.Codigo, nil
+}
+
+// ClearCodigo clears the value of the "codigo" field.
+func (m *PagoMutation) ClearCodigo() {
+	m.codigo = nil
+	m.clearedFields[pago.FieldCodigo] = struct{}{}
+}
+
+// CodigoCleared returns if the "codigo" field was cleared in this mutation.
+func (m *PagoMutation) CodigoCleared() bool {
+	_, ok := m.clearedFields[pago.FieldCodigo]
+	return ok
+}
+
+// ResetCodigo resets all changes to the "codigo" field.
+func (m *PagoMutation) ResetCodigo() {
+	m.codigo = nil
+	delete(m.clearedFields, pago.FieldCodigo)
+}
+
+// SetEsquema sets the "esquema" field.
+func (m *PagoMutation) SetEsquema(s string) {
+	m.esquema = &s
+}
+
+// Esquema returns the value of the "esquema" field in the mutation.
+func (m *PagoMutation) Esquema() (r string, exists bool) {
+	v := m.esquema
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldEsquema returns the old "esquema" field's value of the Pago entity.
+// If the Pago object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *PagoMutation) OldEsquema(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldEsquema is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldEsquema requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldEsquema: %w", err)
+	}
+	return oldValue.Esquema, nil
+}
+
+// ResetEsquema resets all changes to the "esquema" field.
+func (m *PagoMutation) ResetEsquema() {
+	m.esquema = nil
+}
+
 // SetPagadoEn sets the "pagado_en" field.
 func (m *PagoMutation) SetPagadoEn(t time.Time) {
 	m.pagado_en = &t
@@ -1092,7 +1179,7 @@ func (m *PagoMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *PagoMutation) Fields() []string {
-	fields := make([]string, 0, 9)
+	fields := make([]string, 0, 11)
 	if m.idempotency_key != nil {
 		fields = append(fields, pago.FieldIdempotencyKey)
 	}
@@ -1110,6 +1197,12 @@ func (m *PagoMutation) Fields() []string {
 	}
 	if m.monto != nil {
 		fields = append(fields, pago.FieldMonto)
+	}
+	if m.codigo != nil {
+		fields = append(fields, pago.FieldCodigo)
+	}
+	if m.esquema != nil {
+		fields = append(fields, pago.FieldEsquema)
 	}
 	if m.pagado_en != nil {
 		fields = append(fields, pago.FieldPagadoEn)
@@ -1140,6 +1233,10 @@ func (m *PagoMutation) Field(name string) (ent.Value, bool) {
 		return m.Remitente()
 	case pago.FieldMonto:
 		return m.Monto()
+	case pago.FieldCodigo:
+		return m.Codigo()
+	case pago.FieldEsquema:
+		return m.Esquema()
 	case pago.FieldPagadoEn:
 		return m.PagadoEn()
 	case pago.FieldRecibidoEn:
@@ -1167,6 +1264,10 @@ func (m *PagoMutation) OldField(ctx context.Context, name string) (ent.Value, er
 		return m.OldRemitente(ctx)
 	case pago.FieldMonto:
 		return m.OldMonto(ctx)
+	case pago.FieldCodigo:
+		return m.OldCodigo(ctx)
+	case pago.FieldEsquema:
+		return m.OldEsquema(ctx)
 	case pago.FieldPagadoEn:
 		return m.OldPagadoEn(ctx)
 	case pago.FieldRecibidoEn:
@@ -1223,6 +1324,20 @@ func (m *PagoMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetMonto(v)
+		return nil
+	case pago.FieldCodigo:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetCodigo(v)
+		return nil
+	case pago.FieldEsquema:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetEsquema(v)
 		return nil
 	case pago.FieldPagadoEn:
 		v, ok := value.(time.Time)
@@ -1296,6 +1411,9 @@ func (m *PagoMutation) ClearedFields() []string {
 	if m.FieldCleared(pago.FieldMonto) {
 		fields = append(fields, pago.FieldMonto)
 	}
+	if m.FieldCleared(pago.FieldCodigo) {
+		fields = append(fields, pago.FieldCodigo)
+	}
 	return fields
 }
 
@@ -1315,6 +1433,9 @@ func (m *PagoMutation) ClearField(name string) error {
 		return nil
 	case pago.FieldMonto:
 		m.ClearMonto()
+		return nil
+	case pago.FieldCodigo:
+		m.ClearCodigo()
 		return nil
 	}
 	return fmt.Errorf("unknown Pago nullable field %s", name)
@@ -1341,6 +1462,12 @@ func (m *PagoMutation) ResetField(name string) error {
 		return nil
 	case pago.FieldMonto:
 		m.ResetMonto()
+		return nil
+	case pago.FieldCodigo:
+		m.ResetCodigo()
+		return nil
+	case pago.FieldEsquema:
+		m.ResetEsquema()
 		return nil
 	case pago.FieldPagadoEn:
 		m.ResetPagadoEn()

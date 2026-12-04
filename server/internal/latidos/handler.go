@@ -37,7 +37,11 @@ func (h *Handler) RegistrarLatido(ctx context.Context, req api.RegistrarLatidoRe
 		return nil, err
 	}
 
-	return api.RegistrarLatido204Response{}, nil
+	return api.RegistrarLatido204Response{
+		Headers: api.RegistrarLatido204ResponseHeaders{
+			CacheControl: "no-store",
+		},
+	}, nil
 }
 
 // ObtenerEstado devuelve el último número de secuencia y el estado de los dispositivos.
@@ -47,16 +51,26 @@ func (h *Handler) ObtenerEstado(ctx context.Context, _ api.ObtenerEstadoRequestO
 		return nil, err
 	}
 
-	return api.ObtenerEstado200JSONResponse(estado), nil
+	return api.ObtenerEstado200JSONResponse{
+		Body: estado,
+		Headers: api.ObtenerEstado200ResponseHeaders{
+			CacheControl: "no-store",
+		},
+	}, nil
 }
 
 func badRequestRegistrar(detail string) api.RegistrarLatido400ApplicationProblemPlusJSONResponse {
 	return api.RegistrarLatido400ApplicationProblemPlusJSONResponse{
 		SolicitudInvalidaApplicationProblemPlusJSONResponse: api.SolicitudInvalidaApplicationProblemPlusJSONResponse{
-			Type:   "about:blank",
-			Title:  "Solicitud inválida",
-			Status: http.StatusBadRequest,
-			Detail: detail,
+			Body: api.Problema{
+				Type:   "about:blank",
+				Title:  "Solicitud inválida",
+				Status: http.StatusBadRequest,
+				Detail: detail,
+			},
+			Headers: api.SolicitudInvalidaResponseHeaders{
+				CacheControl: "no-store",
+			},
 		},
 	}
 }
