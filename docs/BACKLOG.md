@@ -102,7 +102,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   con SHA-512 + `crypto/subtle`), D3 (lado servidor: `codigo` y `esquema` en `POST /v1/pagos`, `GET /v1/pagos` y tabla
   `pagos`), D5 (cabecera `Cache-Control: no-store` en todas las respuestas); contrato OpenAPI, migración goose generada
   con Atlas, pruebas de API y de integración. Dep.: B20. Par.: B22.
-- [ ] **B22 — Guía de permisos y avisos en la app.** D7 (comprobación al abrir y en cada `onResume`, avisos arriba en
+- [x] **B22 — Guía de permisos y avisos en la app.** D7 (comprobación al abrir y en cada `onResume`, avisos arriba en
   Configuración con botones «Ver guía» y «Abrir ajustes», manual corto para Android 13 y notificación fija del servicio
   en primer plano con «Falta activar …»). Dep.: B20. Par.: B21.
 - [ ] **B23 — App: SHA-512, HTTPS estricto, Room v2, visor naranja y limpieza a 10 días.** D1 (clave SHA-512 en

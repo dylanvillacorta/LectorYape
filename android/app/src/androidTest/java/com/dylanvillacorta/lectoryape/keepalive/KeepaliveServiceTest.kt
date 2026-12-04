@@ -10,6 +10,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -286,6 +287,81 @@ class KeepaliveServiceTest {
             uiAutomation.executeShellCommand("cmd notification disallow_listener $component").close()
             esperarCondicion(5_000L) { !YapeNotificationListenerService.estaConectado() }
         }
+    }
+
+    @Test
+    fun t09_detectaAccesoNotificacionesConPackageActualYExencionBateriaConPowerManager() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val component = "${context.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val powerManager = context.getSystemService(PowerManager::class.java)!!
+
+        try {
+            runShellCommand(instrumentation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "Debe detectar acceso a notificaciones inactivo",
+                esperarCondicion(5_000L) { !KeepaliveService.tieneAccesoANotificaciones(context) }
+            )
+
+            runShellCommand(instrumentation, "cmd notification allow_listener $component")
+            assertTrue(
+                "Debe detectar acceso a notificaciones activo usando packageName actual (.debug en debug)",
+                esperarCondicion(5_000L) { KeepaliveService.tieneAccesoANotificaciones(context) }
+            )
+
+            assertEquals(
+                powerManager.isIgnoringBatteryOptimizations(context.packageName),
+                KeepaliveService.tieneExencionBateria(context)
+            )
+        } finally {
+            instrumentation.uiAutomation
+                .executeShellCommand("cmd notification disallow_listener $component")
+                .close()
+            esperarCondicion(5_000L) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun t10_notificacionFijaUsaBigTextStyleConVariosFaltantesYVuelveANormalSinFaltantes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        val conFaltantes = KeepaliveService.construirNotificacionParaEstado(
+            context = context,
+            faltantes = listOf(
+                RequisitoFaltante.ACCESO_NOTIFICACIONES,
+                RequisitoFaltante.PERMISO_POST_NOTIFICATIONS,
+                RequisitoFaltante.EXENCION_BATERIA,
+                RequisitoFaltante.CONFIGURACION_SERVIDOR
+            )
+        )
+        val textoFaltantes = conFaltantes.extras.getString(Notification.EXTRA_TEXT).orEmpty()
+        val bigTextFaltantes = conFaltantes.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+
+        assertTrue(textoFaltantes.startsWith("Falta activar:"))
+        assertTrue(textoFaltantes.contains(context.getString(R.string.keepalive_missing_notification_access)))
+        assertTrue(textoFaltantes.contains(context.getString(R.string.keepalive_missing_post_notifications)))
+        assertTrue(textoFaltantes.contains(context.getString(R.string.keepalive_missing_battery_optimization)))
+        assertTrue(textoFaltantes.contains(context.getString(R.string.keepalive_missing_server_config)))
+        assertEquals(
+            "Debe aplicar BigTextStyle cuando faltan requisitos para evitar truncado ilegible",
+            textoFaltantes,
+            bigTextFaltantes
+        )
+        assertNotNull(conFaltantes.contentIntent)
+        assertEquals(context.packageName, conFaltantes.contentIntent.creatorPackage)
+
+        val sinFaltantes = KeepaliveService.construirNotificacionParaEstado(
+            context = context,
+            faltantes = emptyList()
+        )
+        assertEquals(
+            context.getString(R.string.keepalive_notification_text),
+            sinFaltantes.extras.getString(Notification.EXTRA_TEXT)
+        )
+        assertNull(
+            "No debe mantener BigTextStyle cuando ya no falta ningun requisito",
+            sinFaltantes.extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
+        )
     }
 
     private fun detenerKeepaliveYEsperar(context: Context) {

@@ -3,33 +3,41 @@ package com.dylanvillacorta.lectoryape.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.NotificationManager
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.LayoutInflater
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.R
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.EstadoPruebaConexion
 import com.dylanvillacorta.lectoryape.data.ResultadoPruebaConexion
+import com.dylanvillacorta.lectoryape.keepalive.AccionPostNotificaciones
+import com.dylanvillacorta.lectoryape.keepalive.EstadoPostNotificaciones
 import com.dylanvillacorta.lectoryape.keepalive.KeepalivePolicy
 import com.dylanvillacorta.lectoryape.keepalive.KeepaliveService
+import com.dylanvillacorta.lectoryape.keepalive.RequisitoFaltante
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /**
@@ -39,6 +47,9 @@ import kotlinx.coroutines.launch
 class ConfigActivity : Activity() {
 
     private lateinit var configuracionLocal: ConfiguracionLocal
+    private lateinit var scrollView: ScrollView
+    private lateinit var permisosTodoListoText: TextView
+    private lateinit var avisosContainer: LinearLayout
     private lateinit var serverUrlInput: EditText
     private lateinit var tokenInput: EditText
     private lateinit var tokenWarningText: TextView
@@ -48,6 +59,19 @@ class ConfigActivity : Activity() {
     private lateinit var batteryOptimizationStatusText: TextView
 
     private var observacionScope: CoroutineScope? = null
+    private var guiaDialog: AlertDialog? = null
+    private var guiaAbiertaRequisito: RequisitoFaltante? = null
+    private var solicitudPermisoEnCurso: Boolean = false
+    private var ultimoLanzamientoActividadMs: Long = -DEBOUNCE_NAVEGACION_MS
+
+    internal var lanzadorIntent: (Intent) -> Unit = { intent -> startActivity(intent) }
+    internal var solicitadorPermiso: (Array<String>, Int) -> Unit = { permisos, code ->
+        requestPermissions(permisos, code)
+    }
+    internal var proveedorRationalePostNotificaciones: () -> Boolean = {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,6 +88,9 @@ class ConfigActivity : Activity() {
             configuracionLocal.obtenerDeviceId()
         )
 
+        scrollView = findViewById(R.id.sv_config)
+        permisosTodoListoText = findViewById(R.id.tv_permisos_todo_listo)
+        avisosContainer = findViewById(R.id.ll_avisos_permisos)
         serverUrlInput = findViewById(R.id.et_server_url)
         tokenInput = findViewById(R.id.et_token_app)
         tokenWarningText = findViewById(R.id.tv_token_warning)
@@ -81,27 +108,45 @@ class ConfigActivity : Activity() {
         }
 
         findViewById<Button>(R.id.btn_open_events).setOnClickListener {
-            startActivity(Intent(this, VisorEventosActivity::class.java))
+            if (puedeLanzarActividad()) {
+                lanzadorIntent(Intent(this, VisorEventosActivity::class.java))
+            }
         }
 
         notificationAccessStatusText = findViewById(R.id.tv_notification_access_status)
         val openSettingsButton = findViewById<Button>(R.id.btn_open_notification_settings)
         openSettingsButton.setOnClickListener {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            if (puedeLanzarActividad()) {
+                abrirIntentConRespaldo(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
         }
 
         batteryOptimizationStatusText = findViewById(R.id.tv_battery_optimization_status)
         val requestBatteryButton = findViewById<Button>(R.id.btn_request_battery_optimization)
         requestBatteryButton.setOnClickListener {
-            solicitarExencionBateria()
+            if (puedeLanzarActividad()) {
+                solicitarExencionBateria()
+            }
         }
 
-        if (savedInstanceState == null) {
+        if (savedInstanceState != null) {
+            solicitudPermisoEnCurso = savedInstanceState.getBoolean(
+                STATE_SOLICITUD_PERMISO_EN_CURSO,
+                false
+            )
+            val requisitoGuardado = savedInstanceState.getString(STATE_GUIA_REQUISITO)
+                ?.let { nombre -> RequisitoFaltante.entries.firstOrNull { it.name == nombre } }
+            if (requisitoGuardado != null) {
+                mostrarGuiaPermiso(requisitoGuardado)
+            }
+        } else {
             solicitarPermisoPostNotificacionesSiFalta()
         }
         KeepaliveService.iniciarSiNoCorre(this)
+        KeepaliveService.actualizarNotificacionSiCorre(this)
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
+        actualizarAvisosPermisos()
     }
 
     override fun onStart() {
@@ -110,17 +155,46 @@ class ConfigActivity : Activity() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         observacionScope = scope
         scope.launch {
-            configuracionLocal.observarResultadoPruebaConexion().collectLatest { resultado ->
-                mostrarResultadoPruebaConexion(resultado)
+            launch {
+                configuracionLocal.observarResultadoPruebaConexion().collectLatest { resultado ->
+                    mostrarResultadoPruebaConexion(resultado)
+                }
+            }
+            launch {
+                KeepaliveService.observarEstadoActivo()
+                    .drop(1)
+                    .collectLatest {
+                        actualizarAvisosPermisos()
+                    }
             }
         }
     }
 
     override fun onResume() {
         super.onResume()
+        solicitudPermisoEnCurso = false
+        ultimoLanzamientoActividadMs = -DEBOUNCE_NAVEGACION_MS
+        if (tienePermisoPostNotificaciones()) {
+            guardarEstadoPostNotificaciones(EstadoPostNotificaciones())
+        }
         KeepaliveService.iniciarSiNoCorre(this)
+        KeepaliveService.actualizarNotificacionSiCorre(this)
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
+        actualizarAvisosPermisos()
+    }
+
+    override fun onPause() {
+        ultimoLanzamientoActividadMs = -DEBOUNCE_NAVEGACION_MS
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (guiaDialog?.isShowing == true) {
+            guiaAbiertaRequisito?.let { outState.putString(STATE_GUIA_REQUISITO, it.name) }
+        }
+        outState.putBoolean(STATE_SOLICITUD_PERMISO_EN_CURSO, solicitudPermisoEnCurso)
     }
 
     override fun onStop() {
@@ -129,16 +203,35 @@ class ConfigActivity : Activity() {
         super.onStop()
     }
 
+    override fun onDestroy() {
+        guiaDialog?.setOnDismissListener(null)
+        guiaDialog?.dismiss()
+        guiaDialog = null
+        super.onDestroy()
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == REQUEST_CODE_POST_NOTIFICATIONS &&
-            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        ) {
-            KeepaliveService.iniciar(this)
+        if (requestCode == REQUEST_CODE_POST_NOTIFICATIONS) {
+            solicitudPermisoEnCurso = false
+            val concedido = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED ||
+                tienePermisoPostNotificaciones()
+            val nuevoEstado = KeepalivePolicy.registrarResultadoPostNotificaciones(
+                concedido = concedido,
+                huboRespuestaExplicita = grantResults.isNotEmpty(),
+                debeMostrarRationaleDespues = proveedorRationalePostNotificaciones(),
+                estadoPrevio = obtenerEstadoPostNotificaciones()
+            )
+            guardarEstadoPostNotificaciones(nuevoEstado)
+            if (concedido) {
+                KeepaliveService.iniciar(this)
+            }
+            KeepaliveService.actualizarNotificacionSiCorre(this)
+            actualizarAvisosPermisos()
         }
     }
 
@@ -189,6 +282,8 @@ class ConfigActivity : Activity() {
         saveStatusText.text = getString(R.string.config_saved_message)
         saveStatusText.setTextColor(Color.parseColor("#2E7D32"))
         saveStatusText.visibility = View.VISIBLE
+        KeepaliveService.actualizarNotificacionSiCorre(this)
+        actualizarAvisosPermisos()
         return true
     }
 
@@ -231,20 +326,34 @@ class ConfigActivity : Activity() {
         connectionTestStatusText.setTextColor(color)
     }
 
+    private fun tienePermisoPostNotificaciones(): Boolean =
+        KeepaliveService.tienePermisoPostNotificaciones(this)
+
     private fun solicitarPermisoPostNotificacionesSiFalta() {
-        val concedido = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        } else {
-            true
+        val concedido = tienePermisoPostNotificaciones()
+        if (concedido) {
+            guardarEstadoPostNotificaciones(EstadoPostNotificaciones())
+            return
         }
-        if (KeepalivePolicy.debeSolicitarPermisoPostNotificaciones(Build.VERSION.SDK_INT, concedido)) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                requestPermissions(
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    REQUEST_CODE_POST_NOTIFICATIONS
-                )
-            }
+        if (KeepalivePolicy.debeSolicitarPermisoPostNotificacionesAlAbrir(
+                sdkInt = Build.VERSION.SDK_INT,
+                permisoConcedido = false,
+                estado = obtenerEstadoPostNotificaciones()
+            )
+        ) {
+            solicitarDialogoPostNotificaciones()
         }
+    }
+
+    private fun solicitarDialogoPostNotificaciones() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || solicitudPermisoEnCurso) {
+            return
+        }
+        solicitudPermisoEnCurso = true
+        solicitadorPermiso(
+            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+            REQUEST_CODE_POST_NOTIFICATIONS
+        )
     }
 
     // App de uso interno con instalacion directa del APK (fuera de Play Store): requiere
@@ -256,23 +365,200 @@ class ConfigActivity : Activity() {
             Uri.parse("package:$packageName")
         )
         try {
-            startActivity(requestIntent)
+            lanzadorIntent(requestIntent)
         } catch (_: ActivityNotFoundException) {
-            try {
-                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-            } catch (_: ActivityNotFoundException) {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.parse("package:$packageName")
-                    )
+            abrirIntentConRespaldo(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        }
+    }
+
+    private fun actualizarAvisosPermisos() {
+        val faltantes = KeepaliveService.evaluarFaltantes(this)
+        if (faltantes.isEmpty()) {
+            permisosTodoListoText.visibility = View.VISIBLE
+            avisosContainer.visibility = View.GONE
+            avisosContainer.removeAllViews()
+            return
+        }
+
+        permisosTodoListoText.visibility = View.GONE
+        avisosContainer.visibility = View.VISIBLE
+        avisosContainer.removeAllViews()
+        val inflater = LayoutInflater.from(this)
+        for (requisito in faltantes) {
+            val itemView = inflater.inflate(R.layout.item_aviso_permiso, avisosContainer, false)
+            val tituloView = itemView.findViewById<TextView>(R.id.tv_aviso_titulo)
+            val resumenView = itemView.findViewById<TextView>(R.id.tv_aviso_resumen)
+            val verGuiaBtn = itemView.findViewById<Button>(R.id.btn_ver_guia)
+            val abrirAjustesBtn = itemView.findViewById<Button>(R.id.btn_abrir_ajustes)
+
+            val tituloTexto = getString(tituloAvisoPara(requisito))
+            tituloView.text = tituloTexto
+            resumenView.setText(resumenAvisoPara(requisito))
+            verGuiaBtn.contentDescription = getString(R.string.cd_ver_guia_format, tituloTexto)
+            abrirAjustesBtn.contentDescription =
+                getString(R.string.cd_abrir_ajustes_format, tituloTexto)
+            verGuiaBtn.setOnClickListener { mostrarGuiaPermiso(requisito) }
+            abrirAjustesBtn.setOnClickListener { abrirAjusteParaRequisito(requisito) }
+            avisosContainer.addView(itemView)
+        }
+    }
+
+    private fun tituloAvisoPara(requisito: RequisitoFaltante): Int = when (requisito) {
+        RequisitoFaltante.ACCESO_NOTIFICACIONES -> R.string.aviso_titulo_acceso_notificaciones
+        RequisitoFaltante.PERMISO_POST_NOTIFICATIONS -> R.string.aviso_titulo_post_notifications
+        RequisitoFaltante.EXENCION_BATERIA -> R.string.aviso_titulo_exencion_bateria
+        RequisitoFaltante.SERVICIO_ACTIVO -> R.string.aviso_titulo_servicio_activo
+        RequisitoFaltante.CONFIGURACION_SERVIDOR -> R.string.aviso_titulo_configuracion_servidor
+    }
+
+    private fun resumenAvisoPara(requisito: RequisitoFaltante): Int = when (requisito) {
+        RequisitoFaltante.ACCESO_NOTIFICACIONES -> R.string.aviso_resumen_acceso_notificaciones
+        RequisitoFaltante.PERMISO_POST_NOTIFICATIONS -> R.string.aviso_resumen_post_notifications
+        RequisitoFaltante.EXENCION_BATERIA -> R.string.aviso_resumen_exencion_bateria
+        RequisitoFaltante.SERVICIO_ACTIVO -> R.string.aviso_resumen_servicio_activo
+        RequisitoFaltante.CONFIGURACION_SERVIDOR -> R.string.aviso_resumen_configuracion_servidor
+    }
+
+    private fun mostrarGuiaPermiso(requisito: RequisitoFaltante) {
+        if (isFinishing || isDestroyed || guiaDialog?.isShowing == true) {
+            return
+        }
+        val (tituloRes, cuerpoRes) = when (requisito) {
+            RequisitoFaltante.ACCESO_NOTIFICACIONES ->
+                R.string.guia_titulo_acceso_notificaciones to R.string.guia_cuerpo_acceso_notificaciones
+            RequisitoFaltante.PERMISO_POST_NOTIFICATIONS ->
+                R.string.guia_titulo_post_notifications to R.string.guia_cuerpo_post_notifications
+            RequisitoFaltante.EXENCION_BATERIA ->
+                R.string.guia_titulo_exencion_bateria to R.string.guia_cuerpo_exencion_bateria
+            RequisitoFaltante.SERVICIO_ACTIVO ->
+                R.string.guia_titulo_servicio_activo to R.string.guia_cuerpo_servicio_activo
+            RequisitoFaltante.CONFIGURACION_SERVIDOR ->
+                R.string.guia_titulo_configuracion_servidor to R.string.guia_cuerpo_configuracion_servidor
+        }
+        val builder = AlertDialog.Builder(this)
+            .setTitle(tituloRes)
+            .setMessage(cuerpoRes)
+            .setPositiveButton(R.string.btn_cerrar, null)
+        if (requisito == RequisitoFaltante.ACCESO_NOTIFICACIONES) {
+            builder.setNeutralButton(R.string.btn_abrir_info_app) { _, _ ->
+                if (puedeLanzarActividad()) {
+                    abrirDetallesDeApp()
+                }
+            }
+        }
+        guiaAbiertaRequisito = requisito
+        val dialog = builder.create()
+        dialog.setOnDismissListener {
+            if (guiaDialog === dialog) {
+                guiaDialog = null
+                guiaAbiertaRequisito = null
+            }
+        }
+        guiaDialog = dialog
+        dialog.show()
+    }
+
+    private fun abrirAjusteParaRequisito(requisito: RequisitoFaltante) {
+        when (requisito) {
+            RequisitoFaltante.ACCESO_NOTIFICACIONES -> {
+                if (puedeLanzarActividad()) {
+                    abrirIntentConRespaldo(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                }
+            }
+            RequisitoFaltante.PERMISO_POST_NOTIFICATIONS -> {
+                val accion = KeepalivePolicy.decidirAccionPostNotificaciones(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    permisoConcedido = tienePermisoPostNotificaciones(),
+                    debeMostrarRationale = proveedorRationalePostNotificaciones(),
+                    estado = obtenerEstadoPostNotificaciones()
                 )
+                when (accion) {
+                    AccionPostNotificaciones.SOLICITAR_DIALOGO -> solicitarDialogoPostNotificaciones()
+                    AccionPostNotificaciones.ABRIR_AJUSTES_NOTIFICACIONES_APP -> {
+                        if (puedeLanzarActividad()) {
+                            abrirAjustesNotificacionesApp()
+                        }
+                    }
+                    AccionPostNotificaciones.NO_APLICA -> actualizarAvisosPermisos()
+                }
+            }
+            RequisitoFaltante.EXENCION_BATERIA -> {
+                if (puedeLanzarActividad()) {
+                    solicitarExencionBateria()
+                }
+            }
+            RequisitoFaltante.SERVICIO_ACTIVO -> {
+                KeepaliveService.iniciar(this)
+                actualizarAvisosPermisos()
+            }
+            RequisitoFaltante.CONFIGURACION_SERVIDOR -> {
+                val objetivo = if (serverUrlInput.text.isNullOrBlank()) serverUrlInput else tokenInput
+                objetivo.requestFocus()
+                scrollView.post {
+                    if (!isFinishing && !isDestroyed) {
+                        scrollView.smoothScrollTo(0, objetivo.top)
+                    }
+                }
             }
         }
     }
 
+    private fun abrirAjustesNotificacionesApp() {
+        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+            putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        }
+        abrirIntentConRespaldo(intent)
+    }
+
+    private fun abrirIntentConRespaldo(intent: Intent) {
+        try {
+            lanzadorIntent(intent)
+        } catch (_: ActivityNotFoundException) {
+            abrirDetallesDeApp()
+        } catch (_: SecurityException) {
+            abrirDetallesDeApp()
+        }
+    }
+
+    private fun abrirDetallesDeApp() {
+        val appDetails = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$packageName")
+        )
+        try {
+            lanzadorIntent(appDetails)
+        } catch (_: ActivityNotFoundException) {
+            // Equipo sin pantalla de detalles de aplicacion; evitar cierre inesperado.
+        }
+    }
+
+    private fun puedeLanzarActividad(): Boolean {
+        val ahora = SystemClock.elapsedRealtime()
+        if (ahora - ultimoLanzamientoActividadMs < DEBOUNCE_NAVEGACION_MS) {
+            return false
+        }
+        ultimoLanzamientoActividadMs = ahora
+        return true
+    }
+
+    private fun obtenerEstadoPostNotificaciones(): EstadoPostNotificaciones {
+        val prefs = getSharedPreferences(PREFS_UI_PERMISOS, Context.MODE_PRIVATE)
+        return EstadoPostNotificaciones(
+            denegaciones = prefs.getInt(KEY_POST_NOTIF_DENEGACIONES, 0),
+            rechazadoPermanentemente = prefs.getBoolean(KEY_POST_NOTIF_RECHAZO_PERMANENTE, false)
+        )
+    }
+
+    private fun guardarEstadoPostNotificaciones(estado: EstadoPostNotificaciones) {
+        getSharedPreferences(PREFS_UI_PERMISOS, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_POST_NOTIF_DENEGACIONES, estado.denegaciones)
+            .putBoolean(KEY_POST_NOTIF_RECHAZO_PERMANENTE, estado.rechazadoPermanentemente)
+            .apply()
+    }
+
     private fun actualizarEstadoPermisoNotificaciones() {
-        val activo = tieneAccesoANotificaciones()
+        val activo = KeepaliveService.tieneAccesoANotificaciones(this)
         val estadoTexto = getString(
             if (activo) R.string.notification_access_active else R.string.notification_access_inactive
         )
@@ -281,8 +567,7 @@ class ConfigActivity : Activity() {
     }
 
     private fun actualizarEstadoExencionBateria() {
-        val powerManager = getSystemService(PowerManager::class.java)
-        val exenta = powerManager?.isIgnoringBatteryOptimizations(packageName) == true
+        val exenta = KeepaliveService.tieneExencionBateria(this)
         val estadoTexto = getString(
             if (exenta) R.string.battery_optimization_exempt else R.string.battery_optimization_not_exempt
         )
@@ -290,30 +575,15 @@ class ConfigActivity : Activity() {
             getString(R.string.battery_optimization_label, estadoTexto)
     }
 
-    private fun tieneAccesoANotificaciones(): Boolean {
-        val listenerComponent = ComponentName(this, LISTENER_SERVICE_CLASS)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            val manager = getSystemService(NotificationManager::class.java)
-            if (manager != null) {
-                return manager.isNotificationListenerAccessGranted(listenerComponent)
-            }
-        }
-        val enabledListeners = Settings.Secure.getString(
-            contentResolver,
-            ENABLED_NOTIFICATION_LISTENERS_KEY
-        )
-        return NotificationAccessChecker.isEnabledInFlatList(
-            enabledListeners = enabledListeners,
-            packageName = packageName,
-            serviceClassName = LISTENER_SERVICE_CLASS
-        )
-    }
+    internal fun dialogoGuiaMostrandose(): Boolean = guiaDialog?.isShowing == true
 
     companion object {
-        private const val LISTENER_SERVICE_CLASS =
-            "com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService"
-        private const val ENABLED_NOTIFICATION_LISTENERS_KEY =
-            "enabled_notification_listeners"
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 1001
+        private const val DEBOUNCE_NAVEGACION_MS = 500L
+        private const val STATE_GUIA_REQUISITO = "state_guia_requisito"
+        private const val STATE_SOLICITUD_PERMISO_EN_CURSO = "state_solicitud_permiso_en_curso"
+        internal const val PREFS_UI_PERMISOS = "lectoryape_ui_permisos"
+        private const val KEY_POST_NOTIF_DENEGACIONES = "post_notif_denegaciones"
+        private const val KEY_POST_NOTIF_RECHAZO_PERMANENTE = "post_notif_rechazo_permanente"
     }
 }
