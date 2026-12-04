@@ -453,11 +453,14 @@ Para cambios exclusivos de documentación (`docs/` o `AGENTS.md`) basta con revi
   `android/app/build/outputs/apk/release/`), imagen Docker construida y probada en local (`bash
   scripts/verify-docker.sh`: arranque contra el Postgres de desarrollo, migraciones aplicadas, healthcheck `GET
   /health`, usuario no-root), APK firmado en local como `LectorYape-vX.Y.Z.apk` con el keystore fuera del repositorio
-  (ruta y contraseñas por variables de entorno), memoria y resistencia comprobadas en el emulador con `bash
-  scripts/emulator-check.sh` (TOTAL PSS de `adb shell dumpsys meminfo` con la app en reposo y la UI cerrada de 50 MB o
-  menos; si lo supera, es un fallo y no se llega a G1), notas de release en español y PR hacia `main` en verde.
+  (ruta y contraseñas por variables de entorno) y APK del inspector firmado como
+  `LectorYape-Inspector-vA.B.C.apk` (con su versión propia de `android/inspector/VERSION`), memoria y resistencia
+  comprobadas en el emulador con `bash scripts/emulator-check.sh` (TOTAL PSS de `adb shell dumpsys meminfo` con la app
+  en reposo y la UI cerrada de 50 MB o menos; si lo supera, es un fallo y no se llega a G1), notas de release en
+  español y PR hacia `main` en verde.
 - **Puerta de producción (G1):** hacer merge a `main`, crear el tag `vX.Y.Z`, publicar el GitHub Release con
-  `LectorYape-vX.Y.Z.apk` adjunto y subir el manifiesto multi-arquitectura (`linux/amd64`, `linux/arm64`) a GHCR
+  `LectorYape-vX.Y.Z.apk` y `LectorYape-Inspector-vA.B.C.apk` adjuntos y subir el manifiesto multi-arquitectura
+  (`linux/amd64`, `linux/arm64`) a GHCR
   (`ghcr.io/dylanvillacorta/lectoryape-server`); la imagen la publica `.github/workflows/docker.yml` al empujar el tag.
   Requiere el mensaje único de G1 y esperar un sí explícito del usuario. Ese único sí cubre todo lo anterior; tras él se
   continúa sin parar: back-merge a `develop`, seguir el workflow del tag (`gh run watch`), comprobar que la imagen tiene
