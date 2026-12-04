@@ -73,5 +73,27 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 - [x] **B16 — Prueba de resistencia.** `scripts/emulator-check.sh`: crea y arranca el AVD `lectoryape-api33`, instala
   el APK, simula ráfagas de pagos, prueba reinicio, Doze y falta de red sin pérdidas ni duplicados, y mide el TOTAL PSS
   en reposo (50 MB o menos). Dep.: B12, B13 y B14.
+- [x] **B17 — Inspector de notificaciones (Etapa 1).** Módulo Gradle separado `android/inspector` (`LectorYape
+  Inspector`, sin permisos de red) que captura todas las notificaciones de todas las apps con todos sus extras y
+  `publicVersion` en un archivo JSON Lines interno (rotación 5000 registros / 20 MB), con visor, exportación
+  (`ACTION_CREATE_DOCUMENT`), compartido y borrado. Dep.: B04.
+- [x] **B18 — Ajuste al formato real de Yape y catálogo de esquemas.** Módulo compartido `android/esquemas`
+  (`EsquemaNotificacion`, `CatalogoEsquemas`, `ReconocedorNotificaciones`) con el esquema validado
+  `YAPE_PAGO_CON_CODIGO_V1` (`Confirmación de Pago`, `<Remitente*> te envió un pago por S/ <monto>. El cód. de seguridad es: <NNN>`),
+  integración en `ProcesadorPagoRoom` y `YapeNotificationListenerService`, registro del id de esquema o
+  `PAQUETE_SIN_ESQUEMA` en Logcat, filtro de resúmenes de grupo (`FLAG_GROUP_SUMMARY`) y notificaciones vacías sin
+  guardar ni cancelar, `scripts/simular-pago.sh`, `scripts/emulator-check.sh` y `docs/ARQUITECTURA.md`. Dep.: B17.
+- [x] **B19 — Inspector v0.2.0: reconocimiento con el catálogo de esquemas.** Versión propia en
+  `android/inspector/VERSION` (`0.2.0`), integración de `:esquemas` (`ReconocedorNotificaciones`, `CatalogoEsquemas`) en
+  captura (`POSTED`, `ACTIVA_AL_CONECTAR`) y lectura en memoria de registros antiguos, etiquetas accesibles y colores por
+  categoría en la lista, filtros (`Todas`, `Solo Yape`, `Solo sin esquema`), contadores por categoría de Yape, bloque de
+  resumen en `DetailActivity`, `<queries>` (`MAIN`/`LAUNCHER`) para `app_name` en Android 11+, pruebas unitarias y
+  verificación en emulador. Dep.: B18.
+- [x] **B20 — Esquema de pagos desde otra billetera y descarte de promociones.** Nuevo esquema
+  `YAPE_PAGO_OTRA_BILLETERA_V1` (`Confirmación de Pago`, `Yape! <NOMBRE> te envió un pago por S/ <monto>`) en
+  `CatalogoEsquemas`, categoría `NO_ES_PAGO` en `ReconocedorNotificaciones` para notificaciones de Yape cuyo título no es
+  `Confirmación de Pago` (ignoradas en `ProcesadorPagoRoom` sin guardar ni cancelar), actualización de `:inspector` a
+  `0.3.0` con re-evaluación en memoria de `PAQUETE_SIN_ESQUEMA` de versiones anteriores, `scripts/simular-pago.sh`,
+  `scripts/emulator-check.sh` y `docs/ARQUITECTURA.md`. Dep.: B19.
 
 Al completar B16: preparar `release/v0.1.0` (AGENTS.md §3 y §8) y presentar la Puerta de producción (G1).

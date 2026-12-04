@@ -1,14 +1,18 @@
 package com.dylanvillacorta.lectoryape.listener
 
+import android.app.Notification
 import android.service.notification.StatusBarNotification
 import android.util.Log
+import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.IdempotenciaPagos
 import com.dylanvillacorta.lectoryape.data.PagoDao
 import com.dylanvillacorta.lectoryape.data.PagoEntity
-import com.dylanvillacorta.lectoryape.data.ParserPagoYape
 import com.dylanvillacorta.lectoryape.data.ResultadoGuardado
+import com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas
+import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
+import com.dylanvillacorta.lectoryape.esquemas.ReconocedorNotificaciones
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter.LOG_TAG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -21,22 +25,22 @@ fun interface EncoladorPublicacion {
 }
 
 /**
- * Procesador de notificaciones que extrae datos del pago, calcula la clave de idempotencia,
+ * Procesador de notificaciones que reconoce el esquema del pago, calcula la clave de idempotencia,
  * persiste en Room con estado pendiente y solo confirma tras verificar la insercion.
  */
 internal class ProcesadorPagoRoom(
     private val daoProvider: () -> PagoDao,
     private val configuracionProvider: () -> ConfiguracionLocal,
-    private val parser: ParserPagoYape = ParserPagoYape(),
+    private val reconocedor: ReconocedorNotificaciones = ReconocedorNotificaciones(),
     private val encoladorProvider: () -> EncoladorPublicacion = { EncoladorPublicacion {} },
-    private val relojMs: () -> Long = { System.currentTimeMillis() }
+    private val relojMs: () -> Long = { System.currentTimeMillis() },
+    private val allowShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
+    private val logInfo: (String, String) -> Unit = { tag, msg -> Log.i(tag, msg) }
 ) : ProcesadorNotificacion {
 
     override fun procesar(sbn: StatusBarNotification): ResultadoProcesamiento {
         return try {
             val record = NotificationRecordExtractor.toLogRecord(sbn)
-            NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
-                .forEach { line -> Log.i(LOG_TAG, line) }
 
             val notifKey = sbn.key
             if (notifKey.isNullOrBlank()) {
@@ -44,25 +48,52 @@ internal class ProcesadorPagoRoom(
                 return ResultadoProcesamiento.FALLIDO
             }
 
+            val paqueteEvaluado = if (
+                allowShell && sbn.packageName == NotificationLogFormatter.SHELL_PACKAGE_NAME
+            ) {
+                CatalogoEsquemas.PAQUETE_YAPE
+            } else {
+                sbn.packageName
+            }
+
+            val flags = sbn.notification?.flags ?: 0
+            val reconocimiento = reconocedor.reconocer(
+                paquete = paqueteEvaluado,
+                titulo = record.title,
+                texto = record.text,
+                textoLargo = record.bigText,
+                esResumenDeGrupo = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            )
+
+            when (reconocimiento.categoria) {
+                CategoriaReconocimiento.NO_ES_PAGO,
+                CategoriaReconocimiento.RESUMEN_DE_GRUPO,
+                CategoriaReconocimiento.VACIA,
+                CategoriaReconocimiento.OTRO_PAQUETE -> {
+                    logInfo(LOG_TAG, "OMITIDA_ROOM categoria=${reconocimiento.categoria.name} key=$notifKey")
+                    return ResultadoProcesamiento.FALLIDO
+                }
+                CategoriaReconocimiento.RECONOCIDA,
+                CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA -> Unit
+            }
+
+            NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
+                .forEach { line -> logInfo(LOG_TAG, line) }
+
             val deviceId = configuracionProvider().obtenerDeviceId()
             val clave = IdempotenciaPagos.calcularClave(
                 deviceId = deviceId,
                 notifKey = notifKey,
                 postTime = record.postTimeMs
             )
-            val parseado = parser.parsear(
-                title = record.title,
-                text = record.text,
-                bigText = record.bigText
-            )
 
             val pago = PagoEntity(
                 clave = clave,
                 notifKey = notifKey,
                 postTime = record.postTimeMs,
-                remitente = parseado.remitente,
-                monto = parseado.monto,
-                textoCrudo = parseado.textoCrudo,
+                remitente = reconocimiento.remitente,
+                monto = reconocimiento.monto,
+                textoCrudo = reconocimiento.textoCrudo,
                 estado = EstadoPago.PENDIENTE,
                 guardadoEn = relojMs()
             )
@@ -71,12 +102,15 @@ internal class ProcesadorPagoRoom(
                 daoProvider().guardarYConfirmar(pago)
             }
 
+            val etiquetaEsquema = reconocimiento.esquemaId ?: CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA.name
+
             when (resultado) {
                 ResultadoGuardado.INSERTADO -> {
                     Log.i(
                         LOG_TAG,
-                        "GUARDADO_ROOM clave=$clave remitente=${parseado.remitente ?: "<null>"} " +
-                            "monto=${parseado.monto ?: "<null>"}"
+                        "GUARDADO_ROOM clave=$clave esquema=$etiquetaEsquema " +
+                            "remitente=${reconocimiento.remitente ?: "<null>"} " +
+                            "monto=${reconocimiento.monto ?: "<null>"}"
                     )
                     runCatching {
                         encoladorProvider().encolar(clave)
@@ -86,7 +120,7 @@ internal class ProcesadorPagoRoom(
                     ResultadoProcesamiento.CONFIRMADO
                 }
                 ResultadoGuardado.YA_EXISTIA -> {
-                    Log.i(LOG_TAG, "DUPLICADO_ROOM clave=$clave; ya persistido")
+                    Log.i(LOG_TAG, "DUPLICADO_ROOM clave=$clave esquema=$etiquetaEsquema; ya persistido")
                     ResultadoProcesamiento.CONFIRMADO
                 }
                 ResultadoGuardado.ERROR -> {

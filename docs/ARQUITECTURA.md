@@ -42,12 +42,22 @@ probado sobre API 33.
 Presupuesto de memoria: **TOTAL PSS de 50 MB o menos** con la app en reposo y la UI cerrada, medido en el emulador en
 cada release. Con la UI abierta puede subir; al cerrarla se libera.
 
-### 3.2 Paquetes
+### 3.2 Módulos y paquetes
+
+Módulos Gradle en `android/`:
+
+| Módulo | Tipo | Responsabilidad |
+| :--- | :--- | :--- |
+| `:app` | Aplicación (`com.dylanvillacorta.lectoryape`) | Servicio lector de pagos, persistencia Room, publicador, latidos y UI |
+| `:esquemas` | Biblioteca (`com.dylanvillacorta.lectoryape.esquemas`) | Catálogo versionado de esquemas de notificación y reconocedor compartido entre `:app` e `:inspector` |
+| `:inspector` | Aplicación (`com.dylanvillacorta.lectoryape.inspector`) | App de diagnóstico sin permisos de red para capturar notificaciones reales en JSON Lines |
+
+Paquetes de `:app`:
 
 | Paquete | Responsabilidad | Puede usar |
 | :--- | :--- | :--- |
 | `keepalive` | Servicio en primer plano con notificación fija, `requestRebind`, receptor de `BOOT_COMPLETED`, solicitud de exención de batería | `data`, `sync` |
-| `listener` | `NotificationListenerService`: filtra Yape, extrae datos, guarda y cancela | `data` |
+| `listener` | `NotificationListenerService`: filtra Yape, reconoce esquemas, guarda y cancela | `data`, `:esquemas` |
 | `data` | Room: entidades, DAO, base, migraciones; configuración (URL, token, `device_id`) | — |
 | `sync` | WorkManager: publicador y limpieza diaria; bucle de latido que corre dentro del servicio en primer plano | `data`, `net` |
 | `net` | Cliente HTTP escrito a mano según el contrato (OkHttp + kotlinx-serialization) | — |
@@ -60,16 +70,19 @@ cada release. Con la UI abierta puede subir; al cerrarla se libera.
 1. Llega una notificación a `onNotificationPosted`.
 2. Si el paquete no es el de Yape, se ignora sin tocarla (WhatsApp y cualquier otra app quedan intactas). En la build
    de debug también se acepta `com.android.shell`, para simular pagos con `adb shell cmd notification post`.
-3. Se extraen `key`, `id`, `postTime`, título, texto, texto expandido (`EXTRA_BIG_TEXT`) y el texto crudo completo; se
+3. Se ignoran sin guardar, sin cancelar y sin tocar las notificaciones de resumen de grupo (`FLAG_GROUP_SUMMARY`, como
+   el `ranker_group` automático de Android) y las notificaciones sin título, texto ni `EXTRA_BIG_TEXT`, registrando
+   `OMITIDA` en Logcat.
+4. Se extraen `key`, `id`, `postTime`, título, texto, texto expandido (`EXTRA_BIG_TEXT`) y el texto crudo completo; se
    intenta obtener remitente y monto (si no se puede, quedan nulos y el texto crudo se guarda igual).
-4. Se calcula la clave de idempotencia (3.4) y se inserta en Room con estado `pendiente`. Si la clave ya existe, se
+5. Se calcula la clave de idempotencia (3.4) y se inserta en Room con estado `pendiente`. Si la clave ya existe, se
    considera guardada.
-5. **Solo tras confirmar el guardado** se llama a `cancelNotification(key)`. Nunca `cancelAllNotifications()`: podría
+6. **Solo tras confirmar el guardado** se llama a `cancelNotification(key)`. Nunca `cancelAllNotifications()`: podría
    borrar una notificación que llega en ese instante.
-6. Se encola el publicador (3.6).
+7. Se encola el publicador (3.6).
 
 Red de seguridad: en `onListenerConnected` se recorre `getActiveNotifications()` y se procesa lo acumulado con el
-mismo flujo; la clave evita duplicados.
+mismo flujo (incluyendo el filtro de resúmenes de grupo); la clave evita duplicados.
 
 ### 3.4 Identificador y clave de idempotencia
 
@@ -307,16 +320,72 @@ por lo que hay después.
 - Tokens: ver 4.2. El token de la app vive cifrado en el teléfono (3.9).
 - El compose de producción no publica puertos del servidor en el host.
 
-## 7. Por validar en el equipo real (Etapa 1, manual)
+## 7. Validación en el equipo real (Etapa 1, manual)
 
-Solo el usuario puede validarlo, instalando a mano una build de debug en el teléfono de producción:
+Validación realizada en el teléfono de producción (Android 13) mediante `LectorYape Inspector` (B17) sobre 14 pagos
+reales:
 
-- Nombre exacto del paquete de Yape (se lee en Logcat; no se da por supuesto).
-- Que remitente y monto lleguen completos con la pantalla bloqueada. Si llegan censurados: revisar `publicVersion` y la
-  privacidad de notificaciones de Yape.
-- Formato exacto de título y texto, para el parser de remitente y monto y para simular pagos en el emulador.
+- **Paquete confirmado:** `com.bcp.innovacxion.yapeapp`.
+- **Metadatos:** canal `default_notification_channel`, estilo `android.app.Notification$BigTextStyle`, flags `16`
+  (`AUTO_CANCEL`), `visibility = 0`, `category` nula, `tag` nulo y sin `publicVersion`.
+- **Pantalla bloqueada:** el texto llega completo y sin censura.
+- **Formato exacto:**
+  - `android.title`: `Confirmación de Pago`
+  - `android.text` y `android.bigText` (idénticos): `<Nombre IniApellido*> te envió un pago por S/ <monto>. El cód. de seguridad es: <NNN>`
+  - Ejemplos representativos (nombres inventados):
+    - `Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264`
+    - `Jorge Salc* te envió un pago por S/ 0.24. El cód. de seguridad es: 517`
+    - `Elena Ñaup* te envió un pago por S/ 1.5. El cód. de seguridad es: 206`
+    - `Hugo Álv* te envió un pago por S/ 1. El cód. de seguridad es: 353`
+    - `Diego Ram* te envió un pago por S/ 10.5. El cód. de seguridad es: 356`
+  - El remitente incluye el nombre y el inicio del apellido recortado por Yape con un asterisco final (`*`), y el monto
+    llega con 0, 1 o 2 decimales sin ceros de relleno.
+- **Resumen de grupo automático:** Android publica una notificación adicional del mismo paquete con `tag = ranker_group`,
+  `id = 2147483647`, `flags = 1792` (incluye `FLAG_GROUP_SUMMARY`), sin título ni texto. No es un pago y el listener la
+  ignora sin guardar ni cancelar.
 
-Hasta entonces, el filtro de paquete y el parser se implementan configurables y probados con textos de ejemplo.
+Para facilitar esta validación sin depender de Logcat ni modificar `LectorYape`, el módulo `android/inspector` generó un
+APK de diagnóstico separado (`LectorYape Inspector`, sin permisos de red, con versión propia en `android/inspector/VERSION`)
+que captura en almacenamiento interno (JSON Lines) todas las notificaciones de todas las apps con sus metadatos, extras
+completos y `publicVersion`. Desde la versión `0.2.0` (B19), el inspector integra el módulo compartido `:esquemas`
+(`ReconocedorNotificaciones` y `CatalogoEsquemas`) para adjuntar el objeto `reconocimiento` en cada captura `POSTED` o
+`ACTIVA_AL_CONECTAR` (y reconocer en memoria los registros previos sin reescribir el archivo), mostrar etiquetas
+accesibles, colores, filtros (`Todas`, `Solo Yape`, `Solo sin esquema`), contadores por categoría y un bloque de detalle
+sobre el JSON, además de declarar `<queries>` (`MAIN`/`LAUNCHER`) para resolver `app_name` en Android 11+. Desde la versión `0.3.0` (B20), muestra la categoría `NO_ES_PAGO` en gris con la etiqueta `YAPE · NO ES PAGO (promoción)` dentro de las ignoradas (excluida de `Solo sin esquema`), y re-evalúa en memoria cualquier registro antiguo cuyo `reconocimiento` falte, no tenga versión o tenga una versión distinta de la actual del inspector para aplicar el catálogo vigente sin reescribir el archivo. En la Etapa 1,
+el usuario lo instaló manualmente en el teléfono, concedió acceso a notificaciones, realizó yapes reales (incluyendo con
+pantalla bloqueada), exportó el archivo `.jsonl` desde la app y lo desinstaló al terminar el diagnóstico.
+
+### Catálogo de esquemas de notificación
+
+Cada formato de notificación validado en equipo real queda registrado en el módulo `:esquemas` (`CatalogoEsquemas`) con
+un identificador versionado estable:
+
+| ID | Paquete | Título | Formato | Ejemplo (nombre inventado) | Campos extraídos | Validado | Origen de la muestra |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `YAPE_PAGO_CON_CODIGO_V1` | `com.bcp.innovacxion.yapeapp` | `Confirmación de Pago` | `<remitente> te envió un pago por S/ <monto>[. El cód. de seguridad es: <codigo>]` | `Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264` | `remitente`, `monto` (2 decimales), `codigo` (3 dígitos, opcional) | `2026-11-30` | 14 pagos reales capturados con `LectorYape Inspector` en Android 13 |
+| `YAPE_PAGO_OTRA_BILLETERA_V1` | `com.bcp.innovacxion.yapeapp` | `Confirmación de Pago` | `Yape! <remitente> te envió un pago por S/ <monto>` | `Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5` | `remitente` (nombre completo sin asterisco), `monto` (2 decimales) | `2026-12-03` | 34 pagos reales desde otra billetera capturados con `LectorYape Inspector` v0.2.0 en Android 13 |
+
+Las notificaciones del paquete de Yape con título `Confirmación de Pago` (con o sin tilde, sin distinguir mayúsculas y
+recortado) que no encajan en ningún esquema del catálogo se clasifican como `PAQUETE_SIN_ESQUEMA` y se guardan igual en
+Room con `remitente` y `monto` nulos y su `texto_crudo` intacto para no perder ningún pago.
+
+Si el título llega nulo o vacío (`null` o en blanco), el reconocedor decide de forma conservadora para no perder pagos:
+intenta encajar el texto contra los esquemas del catálogo (`RECONOCIDA` si coincide) y, si no encaja, clasifica la
+notificación como `PAQUETE_SIN_ESQUEMA`.
+
+Solo un título presente y distinto de `Confirmación de Pago` (como avisos promocionales, p. ej. `Tu Claro se yapea`,
+`Buen Provecho llegó a Promos`, `Envía platita y GANA`) se clasifica como `NO_ES_PAGO`: el listener la ignora igual
+que `RESUMEN_DE_GRUPO` (no guarda, no publica y no cancela la notificación) y registra una línea en Logcat sin título ni
+texto de la notificación.
+
+**Procedimiento para agregar un esquema nuevo:**
+
+1. Capturar la notificación real en el teléfono usando `LectorYape Inspector` (`.jsonl`).
+2. Agregar el nuevo `EsquemaNotificacion` con un `id` en MAYÚSCULAS y versión nueva (por ejemplo `_V2` o nombre
+   específico del formato) en `CatalogoEsquemas` junto con sus pruebas unitarias en `:esquemas`.
+3. Documentar el esquema en la tabla de esta sección.
+4. **Inmutabilidad de versiones:** un esquema nunca se edita en sitio si cambia el formato; siempre se agrega una versión
+   nueva para conservar la trazabilidad de formatos anteriores.
 
 ## 8. Valores por defecto adoptados
 

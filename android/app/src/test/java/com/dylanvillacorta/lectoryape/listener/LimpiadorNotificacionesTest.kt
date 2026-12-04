@@ -369,6 +369,46 @@ class LimpiadorNotificacionesTest {
     }
 
     @Test
+    fun omiteResumenDeGrupoYNotificacionSinContenido() {
+        // Resumen de grupo real observado en Etapa 1: flags=1792 (incluye FLAG_GROUP_SUMMARY=512), sin titulo ni texto.
+        val resumenConFlag = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = 1792,
+            title = null,
+            text = null,
+            bigText = null
+        )
+        assertTrue(resumenConFlag?.contains("resumen de grupo") == true)
+
+        // Resumen de grupo con isGroupSummary=true incluso si tuviera texto.
+        val resumenConTexto = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = LimpiadorNotificaciones.FLAG_GROUP_SUMMARY,
+            isGroupSummary = true,
+            title = "Confirmación de Pago",
+            text = "2 mensajes",
+            bigText = null
+        )
+        assertTrue(resumenConTexto?.contains("resumen de grupo") == true)
+
+        // Notificacion de Yape sin titulo, texto ni bigText (vacia o espacios en blanco).
+        val sinContenido = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = 16,
+            title = null,
+            text = "   ",
+            bigText = ""
+        )
+        assertTrue(sinContenido?.contains("sin titulo") == true)
+
+        // Notificacion real valida (flags=16 AUTO_CANCEL, titulo y texto presentes).
+        val valida = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = 16,
+            title = "Confirmación de Pago",
+            text = "Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264",
+            bigText = "Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264"
+        )
+        assertEquals(null, valida)
+    }
+
+    @Test
     fun prohibidoCancelAllNotificationsEnCodigoFuente() {
         val mainDir = listOf(
             File("src/main"),

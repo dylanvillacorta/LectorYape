@@ -32,6 +32,37 @@ sealed interface DecisionLimpieza {
  */
 object LimpiadorNotificaciones {
 
+    const val FLAG_GROUP_SUMMARY = 0x00000200
+
+    fun esResumenDeGrupo(flags: Int): Boolean {
+        return (flags and FLAG_GROUP_SUMMARY) != 0
+    }
+
+    fun evaluarOmisionPrevia(
+        flags: Int,
+        isGroupSummary: Boolean = esResumenDeGrupo(flags),
+        title: CharSequence?,
+        text: CharSequence?,
+        bigText: CharSequence?
+    ): String? {
+        if (isGroupSummary || esResumenDeGrupo(flags)) {
+            return "resumen de grupo (FLAG_GROUP_SUMMARY)"
+        }
+        if (!tieneTextoVisible(title) && !tieneTextoVisible(text) && !tieneTextoVisible(bigText)) {
+            return "notificacion sin titulo ni texto ni bigText"
+        }
+        return null
+    }
+
+    private fun tieneTextoVisible(value: CharSequence?): Boolean {
+        if (value == null) return false
+        return try {
+            value.toString().trim().isNotEmpty()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun esPaqueteEscuchado(
         packageName: String?,
         yapePackageName: String,
