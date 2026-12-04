@@ -10,19 +10,21 @@ export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
 
 SERIAL=""
-TITULO="Confirmación de Pago"
-TEXTO="Marta Rio* te envió un pago por S/ 25.50. El cód. de seguridad es: 264"
+TIPO="pago"
+TITULO=""
+TEXTO=""
 BIG_TEXT=""
 TAG="yape-sim-$(date +%s)"
 
 uso() {
   cat <<'EOF'
-Uso: simular-pago.sh [-s <serial>] [-t <titulo>] [-m <texto>] [-b <bigtext>] [--tag <tag>]
+Uso: simular-pago.sh [-s <serial>] [--tipo <pago|otra-billetera|promocion>] [-t <titulo>] [-m <texto>] [-b <bigtext>] [--tag <tag>]
 
 Opciones:
   -s, --serial <serial>     Serial del dispositivo o emulador adb (opcional)
-  -t, --title  <titulo>     Titulo de la notificacion (defecto: "Confirmación de Pago")
-  -m, --text   <texto>      Texto principal de la notificacion (defecto: formato real de Yape)
+      --tipo <tipo>         Tipo de notificacion: pago (defecto), otra-billetera, promocion
+  -t, --title  <titulo>     Titulo de la notificacion (sobrescribe el defecto del tipo)
+  -m, --text   <texto>      Texto principal de la notificacion (sobrescribe el defecto del tipo)
   -b, --big-text <bigtext>  Texto expandido EXTRA_BIG_TEXT (defecto: igual a --text)
       --tag    <tag>        Tag de la notificacion adb (defecto: yape-sim-<epoch>)
   -h, --help                Muestra esta ayuda
@@ -33,6 +35,10 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     -s|--serial)
       SERIAL="${2:?Falta valor para $1}"
+      shift 2
+      ;;
+    --tipo)
+      TIPO="${2:?Falta valor para $1}"
       shift 2
       ;;
     -t|--title)
@@ -63,6 +69,31 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+case "$TIPO" in
+  pago)
+    TITULO_DEFECTO="Confirmación de Pago"
+    TEXTO_DEFECTO="Marta Rio* te envió un pago por S/ 25.50. El cód. de seguridad es: 264"
+    ;;
+  otra-billetera)
+    TITULO_DEFECTO="Confirmación de Pago"
+    TEXTO_DEFECTO="Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5"
+    ;;
+  promocion)
+    TITULO_DEFECTO="Tu Claro se yapea"
+    TEXTO_DEFECTO="Gana hasta S/ 3,000 con la ruleta 🎉"
+    ;;
+  *)
+    echo "Tipo no reconocido: $TIPO (usa pago, otra-billetera o promocion)" >&2
+    exit 1
+    ;;
+esac
+
+if [[ -z "$TITULO" ]]; then
+  TITULO="$TITULO_DEFECTO"
+fi
+if [[ -z "$TEXTO" ]]; then
+  TEXTO="$TEXTO_DEFECTO"
+fi
 if [[ -z "$BIG_TEXT" ]]; then
   BIG_TEXT="$TEXTO"
 fi

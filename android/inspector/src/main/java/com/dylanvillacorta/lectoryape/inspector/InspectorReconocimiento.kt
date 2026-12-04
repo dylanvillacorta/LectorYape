@@ -9,6 +9,7 @@ import org.json.JSONObject
 enum class CategoriaInspector {
     RECONOCIDA,
     PAQUETE_SIN_ESQUEMA,
+    NO_ES_PAGO,
     RESUMEN_DE_GRUPO,
     VACIA,
     OTRO_PAQUETE,
@@ -19,6 +20,7 @@ enum class CategoriaInspector {
             return when (categoria) {
                 CategoriaReconocimiento.RECONOCIDA -> RECONOCIDA
                 CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA -> PAQUETE_SIN_ESQUEMA
+                CategoriaReconocimiento.NO_ES_PAGO -> NO_ES_PAGO
                 CategoriaReconocimiento.RESUMEN_DE_GRUPO -> RESUMEN_DE_GRUPO
                 CategoriaReconocimiento.VACIA -> VACIA
                 CategoriaReconocimiento.OTRO_PAQUETE -> OTRO_PAQUETE
@@ -123,21 +125,24 @@ object InspectorReconocimiento {
         permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
         evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
             ReconocedorNotificaciones::reconocer,
+        versionActual: String = BuildConfig.VERSION_NAME,
     ): RegistroReconocimiento {
         val recObj = obj.optJSONObject("reconocimiento")
+        var versionGuardada: String? = null
         if (recObj != null) {
+            versionGuardada = optNullableString(recObj, "version")
             val catNombre = optNullableString(recObj, "categoria")
             val categoria = catNombre?.let { nombre ->
                 CategoriaInspector.entries.firstOrNull { it.name == nombre }
             }
-            if (categoria != null) {
+            if (categoria != null && (categoria != CategoriaInspector.PAQUETE_SIN_ESQUEMA || versionGuardada == versionActual)) {
                 return RegistroReconocimiento(
                     categoria = categoria,
                     esquemaId = optNullableString(recObj, "esquema_id"),
                     remitente = optNullableString(recObj, "remitente"),
                     monto = optNullableString(recObj, "monto"),
                     codigoSeguridad = optNullableString(recObj, "codigo_seguridad"),
-                    version = optNullableString(recObj, "version"),
+                    version = versionGuardada,
                     error = optNullableString(recObj, "error")?.let(::acotarMensaje),
                 )
             }
@@ -157,7 +162,7 @@ object InspectorReconocimiento {
             texto = texto,
             textoLargo = textoLargo,
             esResumenDeGrupo = isGroupSummary,
-            versionInspector = null,
+            versionInspector = versionGuardada,
             permitirShell = permitirShell,
             evaluador = evaluador,
         )
@@ -234,6 +239,21 @@ object InspectorReconocimiento {
                     texto,
                     if (esRemoved) COLOR_FONDO_IGNORADA to COLOR_ETIQUETA_IGNORADA
                     else COLOR_FONDO_SIN_ESQUEMA to COLOR_ETIQUETA_SIN_ESQUEMA,
+                )
+            }
+            CategoriaInspector.NO_ES_PAGO -> {
+                val detalle = title?.takeIf { it.isNotBlank() }
+                    ?: textoVisible?.takeIf { it.isNotBlank() }
+                    ?: "(sin contenido)"
+                val etiqueta = if (esRemoved) {
+                    "YAPE · NO ES PAGO (promoción, eliminada)"
+                } else {
+                    "YAPE · NO ES PAGO (promoción)"
+                }
+                Triple(
+                    etiqueta,
+                    detalle,
+                    COLOR_FONDO_IGNORADA to COLOR_ETIQUETA_IGNORADA,
                 )
             }
             CategoriaInspector.RESUMEN_DE_GRUPO,

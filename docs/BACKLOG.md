@@ -89,5 +89,11 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   categoría en la lista, filtros (`Todas`, `Solo Yape`, `Solo sin esquema`), contadores por categoría de Yape, bloque de
   resumen en `DetailActivity`, `<queries>` (`MAIN`/`LAUNCHER`) para `app_name` en Android 11+, pruebas unitarias y
   verificación en emulador. Dep.: B18.
+- [x] **B20 — Esquema de pagos desde otra billetera y descarte de promociones.** Nuevo esquema
+  `YAPE_PAGO_OTRA_BILLETERA_V1` (`Confirmación de Pago`, `Yape! <NOMBRE> te envió un pago por S/ <monto>`) en
+  `CatalogoEsquemas`, categoría `NO_ES_PAGO` en `ReconocedorNotificaciones` para notificaciones de Yape cuyo título no es
+  `Confirmación de Pago` (ignoradas en `ProcesadorPagoRoom` sin guardar ni cancelar), actualización de `:inspector` a
+  `0.3.0` con re-evaluación en memoria de `PAQUETE_SIN_ESQUEMA` de versiones anteriores, `scripts/simular-pago.sh`,
+  `scripts/emulator-check.sh` y `docs/ARQUITECTURA.md`. Dep.: B19.
 
 Al completar B16: preparar `release/v0.1.0` (AGENTS.md §3 y §8) y presentar la Puerta de producción (G1).

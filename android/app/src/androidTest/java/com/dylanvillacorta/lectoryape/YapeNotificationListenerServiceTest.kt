@@ -220,8 +220,8 @@ class YapeNotificationListenerServiceTest {
             // Publicar una notificacion simulada acumulada antes de permitir el listener.
             val salidaConn = runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'Ana Torres te envio S/ 15.00' " +
-                    "-t 'Yape!' $shellTagConnected 'Ana Torres te envio S/ 15.00' 2>&1"
+                "cmd notification post -S bigtext --bigtext 'Ana Torres te envio un pago por S/ 15.00. El cod. de seguridad es: 111' " +
+                    "-t 'Confirmación de Pago' $shellTagConnected 'Ana Torres te envio un pago por S/ 15.00. El cod. de seguridad es: 111' 2>&1"
             )
             assertTrue(
                 "La notificacion acumulada ($shellTagConnected) debe estar activa antes de conectar. Salida: $salidaConn",
@@ -258,8 +258,8 @@ class YapeNotificationListenerServiceTest {
 
             val salidaPosted = runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'Juan Perez te envio S/ 25.50' " +
-                    "-t 'Yape!' $shellTagPosted 'Juan Perez te envio S/ 25.50' 2>&1"
+                "cmd notification post -S bigtext --bigtext 'Juan Perez te envio un pago por S/ 25.50. El cod. de seguridad es: 222' " +
+                    "-t 'Confirmación de Pago' $shellTagPosted 'Juan Perez te envio un pago por S/ 25.50. El cod. de seguridad es: 222' 2>&1"
             )
             assertTrue(
                 "cmd notification post no debio fallar. Salida: $salidaPosted",
@@ -546,13 +546,13 @@ class YapeNotificationListenerServiceTest {
             assertFalse("La notificacion vacia no debe llegar al procesador", keysProcesadas.contains(sbnVacia.key))
             assertFalse("La notificacion vacia no debe cancelarse", keysCanceladas.contains(sbnVacia.key))
 
-            // Notificacion de Yape con texto que no encaja en ningun esquema (PAQUETE_SIN_ESQUEMA):
+            // Notificacion de Yape con titulo de pago pero texto que no encaja en ningun esquema (PAQUETE_SIN_ESQUEMA):
             // se guarda con remitente y monto nulos y textoCrudo intacto, y luego se cancela.
-            val textoSinEsquema = "Aprovecha 20% de descuento en tu siguiente compra"
+            val textoSinEsquema = "Pago recibido por canal desconocido 20%"
             val salidaSinEsquema = runShScript(
                 uiAutomation,
                 "cmd notification post -S bigtext --bigtext '$textoSinEsquema' " +
-                    "-t 'Promoción Yape' $shellTagSinEsquema '$textoSinEsquema' 2>&1"
+                    "-t 'Confirmación de Pago' $shellTagSinEsquema '$textoSinEsquema' 2>&1"
             )
             assertTrue(
                 "cmd notification post no debio fallar. Salida: $salidaSinEsquema",
@@ -572,7 +572,7 @@ class YapeNotificationListenerServiceTest {
             val sinEsquema = todos.first { it.textoCrudo.contains(textoSinEsquema) }
             assertEquals(null, sinEsquema.remitente)
             assertEquals(null, sinEsquema.monto)
-            assertEquals("Promoción Yape\n$textoSinEsquema", sinEsquema.textoCrudo)
+            assertEquals("Confirmación de Pago\n$textoSinEsquema", sinEsquema.textoCrudo)
         } finally {
             YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
                 procesadorOriginal?.let { servicio.procesador = it }
@@ -722,8 +722,8 @@ class YapeNotificationListenerServiceTest {
 
             runShScript(
                 uiAutomation,
-                "cmd notification post -S bigtext --bigtext 'Ana Torres te envio S/ 15.00' " +
-                    "-t 'Yape!' $shellTag 'Ana Torres te envio S/ 15.00' 2>&1"
+                "cmd notification post -S bigtext --bigtext 'Ana Torres te envio un pago por S/ 15.00. El cod. de seguridad es: 111' " +
+                    "-t 'Confirmación de Pago' $shellTag 'Ana Torres te envio un pago por S/ 15.00. El cod. de seguridad es: 111' 2>&1"
             )
 
             assertTrue(
@@ -880,6 +880,119 @@ class YapeNotificationListenerServiceTest {
             assertEquals(WorkInfo.State.ENQUEUED, segundo.state)
         } finally {
             wm.cancelUniqueWork(EncoladorLimpieza.NOMBRE_TRABAJO_PERIODICO).result.get()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun ignoraNoEsPagoSinGuardarNiCancelarYReconocePagoDesdeOtraBilletera() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+
+        val prefix = "yape-test-b20-${System.currentTimeMillis()}"
+        val tagPromoConn = "$prefix-promo-conn"
+        val tagPromoPosted = "$prefix-promo-posted"
+        val tagOtraBilletera = "$prefix-otra-billetera"
+        var procesadorOriginal: ProcesadorNotificacion? = null
+        var encoladorOriginal: EncoladorPublicacion? = null
+
+        try {
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            // Promocion acumulada antes de conectar (para verificar getActiveNotifications)
+            val textoPromoConn = "Gana hasta S/ 3,000 con la ruleta"
+            runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$textoPromoConn' " +
+                    "-t 'Tu Claro se yapea' $tagPromoConn '$textoPromoConn' 2>&1"
+            )
+            assertTrue(
+                "La promocion acumulada debe estar activa antes de conectar",
+                esperarCondicion(timeoutMs = 5000) { notificacionShellActiva(uiAutomation, tagPromoConn) }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El servicio debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            val clavesEncoladas = CopyOnWriteArrayList<String>()
+            val tagsProcesados = CopyOnWriteArrayList<String?>()
+
+            encoladorOriginal = servicioActivo.encoladorPublicacion
+            servicioActivo.encoladorPublicacion = EncoladorPublicacion { clave ->
+                clavesEncoladas.add(clave)
+            }
+
+            val original = servicioActivo.procesador
+            procesadorOriginal = original
+            servicioActivo.procesador = ProcesadorNotificacion { sbn ->
+                tagsProcesados.add(sbn.tag)
+                original.procesar(sbn)
+            }
+
+            // Promocion en caliente (onNotificationPosted)
+            val textoPromoPosted = "Participa por S/ 500 cada semana"
+            runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$textoPromoPosted' " +
+                    "-t 'Envía platita y GANA' $tagPromoPosted '$textoPromoPosted' 2>&1"
+            )
+            assertTrue(
+                "La promocion en caliente debio pasar por el procesador",
+                esperarCondicion(timeoutMs = 10000) { tagsProcesados.contains(tagPromoPosted) }
+            )
+            Thread.sleep(400)
+
+            assertEquals(0, runBlocking { dao.obtenerPorEstadoOrdenado() }.size)
+            assertTrue("Las promociones no deben encolar publicacion", clavesEncoladas.isEmpty())
+            assertTrue("La promocion acumulada debe seguir activa", notificacionShellActiva(uiAutomation, tagPromoConn))
+            assertTrue("La promocion en caliente debe seguir activa", notificacionShellActiva(uiAutomation, tagPromoPosted))
+
+            // Pago desde otra billetera -> se guarda, se encola y se cancela
+            val textoOtraBilletera = "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5"
+            runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$textoOtraBilletera' " +
+                    "-t 'Confirmación de Pago' $tagOtraBilletera '$textoOtraBilletera' 2>&1"
+            )
+            assertTrue(
+                "El pago desde otra billetera debio cancelarse tras guardarse",
+                esperarCondicion(timeoutMs = 10000) {
+                    !notificacionShellActiva(uiAutomation, tagOtraBilletera) &&
+                        runBlocking { dao.obtenerPorEstadoOrdenado().size == 1 }
+                }
+            )
+
+            val guardados = runBlocking { dao.obtenerPorEstadoOrdenado() }
+            assertEquals(1, guardados.size)
+            val pago = guardados.first()
+            assertEquals("MARTA SOFIA RIOS CALLE", pago.remitente)
+            assertEquals("19.50", pago.monto)
+            assertEquals("Confirmación de Pago\n$textoOtraBilletera", pago.textoCrudo)
+            assertEquals(EstadoPago.PENDIENTE, pago.estado)
+            assertEquals(listOf(pago.clave), clavesEncoladas.toList())
+            assertTrue("La promocion acumulada debe seguir visible", notificacionShellActiva(uiAutomation, tagPromoConn))
+            assertTrue("La promocion en caliente debe seguir visible", notificacionShellActiva(uiAutomation, tagPromoPosted))
+        } finally {
+            YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
+                procesadorOriginal?.let { servicio.procesador = it }
+                encoladorOriginal?.let { servicio.encoladorPublicacion = it }
+            }
+            limpiarNotificacionesShellSiQuedan(tagPromoConn, tagPromoPosted, tagOtraBilletera)
+            db.clearAllTables()
             runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
             esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
         }

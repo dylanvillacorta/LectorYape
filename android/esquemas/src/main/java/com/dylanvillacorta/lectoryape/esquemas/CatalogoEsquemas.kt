@@ -26,7 +26,20 @@ object CatalogoEsquemas {
         validadoEl = "2026-11-30"
     )
 
+    val YAPE_PAGO_OTRA_BILLETERA_V1 = EsquemaNotificacion(
+        id = "YAPE_PAGO_OTRA_BILLETERA_V1",
+        descripcion = "Confirmacion de pago Yape recibido desde otra billetera interoperable (34 muestras reales)",
+        paquete = PAQUETE_YAPE,
+        patronTitulo = Regex("^Confirmaci[oó]n de Pago$", RegexOption.IGNORE_CASE),
+        patronTexto = Regex(
+            "^Yape!\\s+$GRUPO_REMITENTE\\s+te\\s+envi[oó]\\s+un\\s+pago\\s+por\\s+$MONEDA_SOLES$GRUPO_MONTO$",
+            RegexOption.IGNORE_CASE
+        ),
+        validadoEl = "2026-12-03"
+    )
+
     val ESQUEMAS: List<EsquemaNotificacion> = listOf(
-        YAPE_PAGO_CON_CODIGO_V1
+        YAPE_PAGO_CON_CODIGO_V1,
+        YAPE_PAGO_OTRA_BILLETERA_V1
     )
 }

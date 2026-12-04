@@ -630,7 +630,26 @@ class InspectorUnitTest {
             )
         )
         assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.RECONOCIDA, FiltroLista.SOLO_SIN_ESQUEMA))
+        assertFalse(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.NO_ES_PAGO, FiltroLista.SOLO_SIN_ESQUEMA))
+        assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.NO_ES_PAGO, FiltroLista.SOLO_YAPE))
         assertTrue(InspectorReconocimiento.cumpleFiltro(CategoriaInspector.PAQUETE_SIN_ESQUEMA, FiltroLista.SOLO_SIN_ESQUEMA))
+    }
+
+    @Test
+    fun presentarFila_noEsPago_usaGrisYEtiquetaPromocion() {
+        val noEsPago = InspectorReconocimiento.presentarFila(
+            reconocimiento = RegistroReconocimiento(
+                categoria = CategoriaInspector.NO_ES_PAGO,
+                version = "0.3.0",
+            ),
+            title = "Tu Claro se yapea",
+            textoVisible = "Gana hasta S/ 3,000 con la ruleta",
+        )
+        assertEquals("YAPE · NO ES PAGO (promoción)", noEsPago.etiqueta)
+        assertEquals("Tu Claro se yapea", noEsPago.detalle)
+        assertEquals(0xFFECEFF1.toInt(), noEsPago.fondoColor)
+        assertEquals(0xFF495057.toInt(), noEsPago.etiquetaColor)
+        assertTrue(wcagContrastRatio(noEsPago.etiquetaColor, noEsPago.fondoColor) >= 4.5)
     }
 
     private fun wcagContrastRatio(fgColor: Int, bgColor: Int): Double {

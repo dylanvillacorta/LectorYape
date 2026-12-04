@@ -80,6 +80,8 @@ RES_SERVER="NO_EJECUTADO"
 RES_INSTALACION="NO_EJECUTADO"
 RES_RAFAGA="NO_EJECUTADO"
 RES_RESUMEN_GRUPO="NO_EJECUTADO"
+RES_OTRA_BILLETERA="NO_EJECUTADO"
+RES_PROMOCION="NO_EJECUTADO"
 RES_REINICIO="NO_EJECUTADO"
 RES_SIN_RED="NO_EJECUTADO"
 RES_DOZE="NO_EJECUTADO"
@@ -247,6 +249,8 @@ imprimir_resumen() {
   printf 'Instalacion y config:    %s\n' "${RES_INSTALACION}"
   printf 'Rafaga (%s pagos):      %s\n' "${N_RAFAGA}" "${RES_RAFAGA}"
   printf 'Resumen de grupo (0 pag): %s\n' "${RES_RESUMEN_GRUPO}"
+  printf 'Otra billetera (1 pago): %s\n' "${RES_OTRA_BILLETERA}"
+  printf 'Promocion (0 pagos):     %s\n' "${RES_PROMOCION}"
   printf 'Reinicio (BOOT_COMP.):   %s\n' "${RES_REINICIO}"
   printf 'Falta de red (%s pagos): %s\n' "${M_SIN_RED}" "${RES_SIN_RED}"
   printf 'Doze (%s pagos):         %s\n' "${K_DOZE}" "${RES_DOZE}"
@@ -534,26 +538,35 @@ for idx, p in enumerate(todos, start=1):
     remitente = p.get("remitente")
     monto = p.get("monto")
     texto_crudo = p.get("texto_crudo") or ""
-    if not remitente or not remitente.endswith("*"):
-        raise RuntimeError(f"Pago seq={seq} llego sin remitente con asterisco: {remitente!r}")
+    if not remitente:
+        raise RuntimeError(f"Pago seq={seq} llego sin remitente: {remitente!r}")
     if not monto or not re.fullmatch(r"\d+\.\d{2}", monto):
         raise RuntimeError(f"Pago seq={seq} llego con monto invalido: {monto!r}")
     if "Confirmación de Pago" not in texto_crudo:
         raise RuntimeError(f"Pago seq={seq} sin titulo UTF-8 intacto en texto_crudo: {texto_crudo!r}")
-    if f"{remitente} te envió un pago por S/ " not in texto_crudo:
-        raise RuntimeError(f"Pago seq={seq} con remitente o frase UTF-8 alterada: {texto_crudo!r}")
-    m = re.search(r"te envió un pago por S/ ([0-9]+(?:\.[0-9]{1,2})?)\. El cód\. de seguridad es: ([0-9]{3})$", texto_crudo)
-    if not m:
-        raise RuntimeError(f"Pago seq={seq} sin monto/codigo UTF-8 intactos en texto_crudo: {texto_crudo!r}")
+    m_cod = re.search(r"te envió un pago por S/ ([0-9]+(?:\.[0-9]{1,2})?)\. El cód\. de seguridad es: ([0-9]{3})$", texto_crudo)
+    m_otra = re.search(r"Yape!\s+.+?\s+te envió un pago por S/ ([0-9,]+(?:\.[0-9]{1,2})?)$", texto_crudo)
+    if m_cod:
+        if not remitente.endswith("*"):
+            raise RuntimeError(f"Pago con codigo seq={seq} sin asterisco en remitente: {remitente!r}")
+        if f"{remitente} te envió un pago por S/ " not in texto_crudo:
+            raise RuntimeError(f"Pago seq={seq} con remitente o frase UTF-8 alterada: {texto_crudo!r}")
+        monto_raw = m_cod.group(1)
+    elif m_otra:
+        if f"Yape! {remitente} te envió un pago por S/ " not in texto_crudo:
+            raise RuntimeError(f"Pago otra billetera seq={seq} con remitente o frase UTF-8 alterada: {texto_crudo!r}")
+        monto_raw = m_otra.group(1).replace(",", "")
+    else:
+        raise RuntimeError(f"Pago seq={seq} con formato desconocido en texto_crudo: {texto_crudo!r}")
     try:
         monto_dec = Decimal(monto)
-        monto_crudo_dec = Decimal(m.group(1)).quantize(Decimal("0.01"))
+        monto_crudo_dec = Decimal(monto_raw).quantize(Decimal("0.01"))
     except (InvalidOperation, ValueError) as exc:
-        raise RuntimeError(f"Pago seq={seq} monto no parseable: {monto!r} / {m.group(1)!r}") from exc
+        raise RuntimeError(f"Pago seq={seq} monto no parseable: {monto!r} / {monto_raw!r}") from exc
     if monto_dec <= 0 or monto_dec != monto_crudo_dec:
-        raise RuntimeError(f"Pago seq={seq} monto={monto} no coincide con texto_crudo={m.group(1)}")
+        raise RuntimeError(f"Pago seq={seq} monto={monto} no coincide con texto_crudo={monto_raw}")
 
-print(f"OK total={len(todos)} seq=1..{esperado} sin_duplicados=true remitente_asterisco_monto_codigo_utf8=ok")
+print(f"OK total={len(todos)} seq=1..{esperado} sin_duplicados=true formatos_y_utf8=ok")
 ' "${SERVER_HOST_URL}" "${TOKEN_LECTURA}" "${esperado_total}")"
   echo "${salida}"
 }
@@ -663,7 +676,10 @@ TOKEN_APP="$(leer_token_compose TOKEN_APP)" || die "No se pudo leer TOKEN_APP de
 TOKEN_LECTURA="$(leer_token_compose TOKEN_LECTURA)" || die "No se pudo leer TOKEN_LECTURA de ${COMPOSE_FILE}"
 
 SERVER_STARTED=1
-bash "${ROOT_DIR}/scripts/run-compose-dev.sh" up
+if ! bash "${ROOT_DIR}/scripts/run-compose-dev.sh" up; then
+  log "run-compose-dev.sh up fallo; intentando levantar con imagenes locales (--no-build)..."
+  "${DOCKER_BIN}" compose -f "${COMPOSE_FILE_DOCKER}" up -d --no-build --wait
+fi
 
 for _ in $(seq 1 "${TIMEOUT_SERVER_SEC}"); do
   if curl -fsS "${SERVER_HOST_URL}/health" >/dev/null 2>&1; then
@@ -772,6 +788,38 @@ TOTAL_ESPERADO=$((TOTAL_ESPERADO + 4))
 esperar_publicacion_completa "${TOTAL_ESPERADO}" "${TIMEOUT_SYNC_SEC}"
 log "Verificacion servidor post-resumen-grupo (4 pagos, 0 de ranker_group): $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
 marcar_paso_ok RES_RESUMEN_GRUPO
+
+# 4a. Pago desde otra billetera (YAPE_PAGO_OTRA_BILLETERA_V1)
+log "=== Paso 4a: Pago desde otra billetera ==="
+set_paso_actual RES_OTRA_BILLETERA
+OTRA_TAG="sim-otra-billetera-$(date +%s)"
+bash "${ROOT_DIR}/scripts/simular-pago.sh" \
+  -s "${EMU_SERIAL}" \
+  --tipo otra-billetera \
+  --tag "${OTRA_TAG}" >/dev/null
+TOTAL_ESPERADO=$((TOTAL_ESPERADO + 1))
+esperar_publicacion_completa "${TOTAL_ESPERADO}" "${TIMEOUT_SYNC_SEC}"
+"${PYTHON_BIN}" -c '
+import json, sys, urllib.request
+base_url, token, seq_esperado = sys.argv[1], sys.argv[2], int(sys.argv[3])
+req = urllib.request.Request(
+    f"{base_url}/v1/pagos?desde={seq_esperado - 1}&limite=10",
+    headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}
+)
+with urllib.request.urlopen(req, timeout=10) as resp:
+    page = json.loads(resp.read().decode("utf-8"))
+pagos = page["pagos"]
+assert len(pagos) == 1, f"Se esperaba 1 pago, llegaron {len(pagos)}"
+p = pagos[0]
+seq_act = p["seq"]
+rem = p["remitente"]
+mon = p["monto"]
+assert seq_act == seq_esperado, f"seq={seq_act}, esperado={seq_esperado}"
+assert rem == "MARTA SOFIA RIOS CALLE", f"remitente={rem!r}"
+assert mon == "19.50", f"monto={mon!r}"
+print(f"OK otra billetera seq={seq_act} remitente={rem} monto={mon}")
+' "${SERVER_HOST_URL}" "${TOKEN_LECTURA}" "${TOTAL_ESPERADO}"
+marcar_paso_ok RES_OTRA_BILLETERA
 
 # 4b. Rafaga
 log "=== Paso 4b: Rafaga de ${N_RAFAGA} pagos ==="
@@ -899,6 +947,26 @@ TOT_FINAL="$(leer_campo_json "${ESTADO_FINAL_ROOM}" total)"
   || die "Estado final de Room inconsistente: ${ESTADO_FINAL_ROOM} (esperado=${TOTAL_ESPERADO})"
 log "Consistencia final estricta: Room(pendientes=0, publicados=${PUB_FINAL}, total=${TOT_FINAL}), $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
 marcar_paso_ok RES_LATIDO
+
+# 7b. Promocion de Yape (NO_ES_PAGO): 0 pagos nuevos y la notificacion sigue visible
+log "=== Paso 7b: Verificar que promocion (NO_ES_PAGO) no genera pago y sigue visible ==="
+set_paso_actual RES_PROMOCION
+PROMO_TAG="sim-promocion-$(date +%s)"
+bash "${ROOT_DIR}/scripts/simular-pago.sh" \
+  -s "${EMU_SERIAL}" \
+  --tipo promocion \
+  --tag "${PROMO_TAG}"
+sleep 3
+LIST_PROMO="$(adb_emu shell cmd notification list 2>/dev/null | tr -d '\r' || true)"
+printf '%s\n' "${LIST_PROMO}" | grep -q "${PROMO_TAG}" \
+  || die "La notificacion promocional (${PROMO_TAG}) fue cancelada y debia seguir visible. Lista: ${LIST_PROMO}"
+ESTADO_PROMO="$(consultar_estado_debug_app)"
+TOT_PROMO="$(leer_campo_json "${ESTADO_PROMO}" total)"
+PEND_PROMO="$(leer_campo_json "${ESTADO_PROMO}" pendientes)"
+[[ "${TOT_PROMO}" -eq "${TOTAL_ESPERADO}" && "${PEND_PROMO}" -eq 0 ]] \
+  || die "La promocion altero Room: ${ESTADO_PROMO} (esperado total=${TOTAL_ESPERADO})"
+log "Promocion verificada (0 pagos nuevos, notificacion visible): $(verificar_pagos_servidor "${TOTAL_ESPERADO}")"
+marcar_paso_ok RES_PROMOCION
 
 # 8. Memoria (debug y opcionalmente release firmado)
 log "=== Paso 8: Medicion de memoria TOTAL PSS (debug) ==="

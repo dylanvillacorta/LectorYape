@@ -248,7 +248,7 @@ class InspectorInstrumentedTest {
 
         val legacyLines = listOf(
             """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:00:00-05:00","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Marta Rio* te envió un pago por S/ 1.5. El cód. de seguridad es: 264"}}}""",
-            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:01:00-05:00","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Yape","android.text":"Marta Rio* te yapeó S/ 5 desde otra billetera"}}}""",
+            """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:01:00-05:00","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Marta Rio* te yapeó S/ 5 desde otra billetera"}}}""",
             """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:02:00-05:00","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":true,"extras":{}}}""",
             """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:03:00-05:00","package_name":"com.whatsapp","app_name":"WhatsApp","notification":{"is_group_summary":false,"extras":{"android.title":"Hola"}}}""",
         )
@@ -296,7 +296,7 @@ class InspectorInstrumentedTest {
             // Pago 2: REMOVED huerfano (sin POSTED en archivo) -> se evalua en memoria
             """{"evento":"REMOVED","capturado_en_iso":"2026-11-30T10:01:00-05:00","post_time_ms":2000,"key":"0|yape|2","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Hugo Álv* te envió un pago por S/ 2. El cód. de seguridad es: 353"}}}""",
             // Pago 3: ACTIVA_AL_CONECTAR sin POSTED previo (debe contarse una vez)
-            """{"evento":"ACTIVA_AL_CONECTAR","capturado_en_iso":"2026-11-30T10:02:00-05:00","post_time_ms":3000,"key":"0|yape|3","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Yape","android.text":"Formato nuevo sin esquema"}}}""",
+            """{"evento":"ACTIVA_AL_CONECTAR","capturado_en_iso":"2026-11-30T10:02:00-05:00","post_time_ms":3000,"key":"0|yape|3","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Formato nuevo sin esquema"}}}""",
         )
         testFile.writeText(lines.joinToString("\n") + "\n")
 
@@ -334,6 +334,58 @@ class InspectorInstrumentedTest {
             evento = removedSinPosted.evento,
         )
         assertNotEquals(0xFFE8F5E9.toInt(), presOrphan.fondoColor)
+        testFile.delete()
+    }
+
+    @Test
+    fun logStore_reevaluaSinEsquemaDeVersionAnteriorSinReescribirArchivo() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val testFile = File(context.filesDir, "test_reeval_b20.jsonl")
+        testFile.delete()
+
+        val lines = listOf(
+            // 1. Pago de otra billetera guardado en 0.2.0 como PAQUETE_SIN_ESQUEMA -> debe re-evaluarse como RECONOCIDA
+            """{"evento":"POSTED","capturado_en_iso":"2026-12-01T10:00:00-05:00","post_time_ms":1000,"key":"0|yape|10","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5","android.bigText":"Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}""",
+            // 2. Promocion guardada en 0.2.0 como PAQUETE_SIN_ESQUEMA -> debe re-evaluarse como NO_ES_PAGO (en ignoradas)
+            """{"evento":"POSTED","capturado_en_iso":"2026-12-01T10:01:00-05:00","post_time_ms":2000,"key":"0|yape|11","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Tu Claro se yapea","android.text":"Gana hasta S/ 3,000 con la ruleta"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}""",
+            // 3. Registro guardado en version actual (0.3.0) como PAQUETE_SIN_ESQUEMA -> se respeta sin re-evaluar
+            """{"evento":"POSTED","capturado_en_iso":"2026-12-03T10:02:00-05:00","post_time_ms":3000,"key":"0|yape|12","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Formato desconocido"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.3.0"}}""",
+        )
+        val originalContent = lines.joinToString("\n") + "\n"
+        testFile.writeText(originalContent)
+
+        val store = NotificationLogStore(file = testFile)
+        val page = store.readRecentSummariesPage(
+            limit = 500,
+            filtro = FiltroLista.TODAS,
+            permitirShell = false,
+            versionActual = "0.3.0",
+        )
+        assertEquals(3, page.totalCount)
+        assertEquals(1, page.contadoresYape.reconocidas)
+        assertEquals(1, page.contadoresYape.sinEsquema)
+        assertEquals(1, page.contadoresYape.ignoradas)
+
+        // Newest first
+        assertEquals(CategoriaInspector.PAQUETE_SIN_ESQUEMA, page.summariesNewestFirst[0].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.NO_ES_PAGO, page.summariesNewestFirst[1].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.RECONOCIDA, page.summariesNewestFirst[2].reconocimiento.categoria)
+        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", page.summariesNewestFirst[2].reconocimiento.esquemaId)
+        assertEquals("MARTA SOFIA RIOS CALLE", page.summariesNewestFirst[2].reconocimiento.remitente)
+        assertEquals("19.50", page.summariesNewestFirst[2].reconocimiento.monto)
+
+        // Solo sin esquema excluye NO_ES_PAGO y RECONOCIDA
+        val soloSinEsquema = store.readRecentSummariesPage(
+            limit = 500,
+            filtro = FiltroLista.SOLO_SIN_ESQUEMA,
+            permitirShell = false,
+            versionActual = "0.3.0",
+        )
+        assertEquals(1, soloSinEsquema.summariesNewestFirst.size)
+        assertEquals(CategoriaInspector.PAQUETE_SIN_ESQUEMA, soloSinEsquema.summariesNewestFirst[0].reconocimiento.categoria)
+
+        // Archivo intacto
+        assertEquals(originalContent, testFile.readText())
         testFile.delete()
     }
 
@@ -421,7 +473,7 @@ class InspectorInstrumentedTest {
             }
             for (i in 1001..1600) {
                 append(
-                    """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:01:00-05:00","post_time_ms":${10000 + i},"key":"0|yape|$i","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Yape","android.text":"Sin esquema #$i"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}"""
+                    """{"evento":"POSTED","capturado_en_iso":"2026-11-30T10:01:00-05:00","post_time_ms":${10000 + i},"key":"0|yape|$i","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Sin esquema #$i"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}"""
                 ).append('\n')
             }
             for (i in 1..400) {

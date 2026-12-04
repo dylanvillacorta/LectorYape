@@ -67,6 +67,7 @@ internal class ProcesadorPagoRoom(
             )
 
             when (reconocimiento.categoria) {
+                CategoriaReconocimiento.NO_ES_PAGO,
                 CategoriaReconocimiento.RESUMEN_DE_GRUPO,
                 CategoriaReconocimiento.VACIA,
                 CategoriaReconocimiento.OTRO_PAQUETE -> {
