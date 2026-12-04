@@ -159,6 +159,7 @@ class NotificationLogStore(
         permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
         evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
             ReconocedorNotificaciones::reconocer,
+        versionActual: String = BuildConfig.VERSION_NAME,
     ): RecentRecordsPage {
         val clampedLimit = limit.coerceAtLeast(1)
         val recentFilteredOldestFirst = ArrayDeque<RecordSummary>(clampedLimit)
@@ -186,6 +187,7 @@ class NotificationLogStore(
                             permitirShell = permitirShell,
                             evaluador = evaluador,
                             postedByKey = postedByKey,
+                            versionActual = versionActual,
                         )
                         val summary = parsed.summary
                         val notifKey = parsed.notifKey
@@ -208,6 +210,7 @@ class NotificationLogStore(
                                     when (summary.reconocimiento.categoria) {
                                         CategoriaInspector.RECONOCIDA -> reconocidas++
                                         CategoriaInspector.PAQUETE_SIN_ESQUEMA -> sinEsquema++
+                                        CategoriaInspector.NO_ES_PAGO,
                                         CategoriaInspector.RESUMEN_DE_GRUPO,
                                         CategoriaInspector.VACIA -> ignoradas++
                                         CategoriaInspector.ERROR_RECONOCIMIENTO ->
@@ -253,6 +256,7 @@ class NotificationLogStore(
                                 permitirShell = permitirShell,
                                 evaluador = evaluador,
                                 postedByKey = postedByKey,
+                                versionActual = versionActual,
                             )
                             val summary = parsed.summary
                             if (InspectorReconocimiento.cumpleFiltro(
@@ -490,6 +494,7 @@ class NotificationLogStore(
         permitirShell: Boolean,
         evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento,
         postedByKey: Map<NotifKey, RegistroReconocimiento>,
+        versionActual: String,
     ): ParsedLine {
         return try {
             val obj = JSONObject(line)
@@ -514,6 +519,7 @@ class NotificationLogStore(
                 obj = obj,
                 permitirShell = permitirShell,
                 evaluador = evaluador,
+                versionActual = versionActual,
             )
             ParsedLine(
                 summary = RecordSummary(

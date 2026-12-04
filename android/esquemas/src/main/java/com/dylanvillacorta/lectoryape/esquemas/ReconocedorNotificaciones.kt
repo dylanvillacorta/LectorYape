@@ -9,6 +9,7 @@ import java.math.RoundingMode
 enum class CategoriaReconocimiento {
     RECONOCIDA,
     PAQUETE_SIN_ESQUEMA,
+    NO_ES_PAGO,
     RESUMEN_DE_GRUPO,
     VACIA,
     OTRO_PAQUETE
@@ -71,8 +72,8 @@ class ReconocedorNotificaciones(
 
         for (esquema in esquemas) {
             if (esquema.paquete != paquete) continue
-            if (esquema.patronTitulo != null) {
-                if (tituloNormalizado == null || !esquema.patronTitulo.containsMatchIn(tituloNormalizado)) {
+            if (esquema.patronTitulo != null && tituloNormalizado != null) {
+                if (!esquema.patronTitulo.containsMatchIn(tituloNormalizado)) {
                     continue
                 }
             }
@@ -127,8 +128,18 @@ class ReconocedorNotificaciones(
             }
         }
 
+        val tituloEsDePago = tituloNormalizado == null ||
+            esquemas.any { it.patronTitulo == null } ||
+            esquemas.any { it.patronTitulo?.containsMatchIn(tituloNormalizado) == true }
+
+        val categoriaNoReconocida = if (tituloEsDePago) {
+            CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA
+        } else {
+            CategoriaReconocimiento.NO_ES_PAGO
+        }
+
         return Reconocimiento(
-            categoria = CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA,
+            categoria = categoriaNoReconocida,
             textoCrudo = textoCrudo
         )
     }

@@ -351,7 +351,7 @@ completos y `publicVersion`. Desde la versión `0.2.0` (B19), el inspector integ
 (`ReconocedorNotificaciones` y `CatalogoEsquemas`) para adjuntar el objeto `reconocimiento` en cada captura `POSTED` o
 `ACTIVA_AL_CONECTAR` (y reconocer en memoria los registros previos sin reescribir el archivo), mostrar etiquetas
 accesibles, colores, filtros (`Todas`, `Solo Yape`, `Solo sin esquema`), contadores por categoría y un bloque de detalle
-sobre el JSON, además de declarar `<queries>` (`MAIN`/`LAUNCHER`) para resolver `app_name` en Android 11+. En la Etapa 1,
+sobre el JSON, además de declarar `<queries>` (`MAIN`/`LAUNCHER`) para resolver `app_name` en Android 11+. Desde la versión `0.3.0` (B20), muestra la categoría `NO_ES_PAGO` en gris con la etiqueta `YAPE · NO ES PAGO (promoción)` dentro de las ignoradas (excluida de `Solo sin esquema`), y re-evalúa en memoria cualquier registro antiguo cuyo `reconocimiento` falte, no tenga versión o tenga una versión distinta de la actual del inspector para aplicar el catálogo vigente sin reescribir el archivo. En la Etapa 1,
 el usuario lo instaló manualmente en el teléfono, concedió acceso a notificaciones, realizó yapes reales (incluyendo con
 pantalla bloqueada), exportó el archivo `.jsonl` desde la app y lo desinstaló al terminar el diagnóstico.
 
@@ -363,10 +363,20 @@ un identificador versionado estable:
 | ID | Paquete | Título | Formato | Ejemplo (nombre inventado) | Campos extraídos | Validado | Origen de la muestra |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | `YAPE_PAGO_CON_CODIGO_V1` | `com.bcp.innovacxion.yapeapp` | `Confirmación de Pago` | `<remitente> te envió un pago por S/ <monto>[. El cód. de seguridad es: <codigo>]` | `Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264` | `remitente`, `monto` (2 decimales), `codigo` (3 dígitos, opcional) | `2026-11-30` | 14 pagos reales capturados con `LectorYape Inspector` en Android 13 |
+| `YAPE_PAGO_OTRA_BILLETERA_V1` | `com.bcp.innovacxion.yapeapp` | `Confirmación de Pago` | `Yape! <remitente> te envió un pago por S/ <monto>` | `Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5` | `remitente` (nombre completo sin asterisco), `monto` (2 decimales) | `2026-12-03` | 34 pagos reales desde otra billetera capturados con `LectorYape Inspector` v0.2.0 en Android 13 |
 
-Las notificaciones del paquete de Yape con texto que no encajan en ningún esquema del catálogo se clasifican como
-`PAQUETE_SIN_ESQUEMA` y se guardan igual en Room con `remitente` y `monto` nulos y su `texto_crudo` intacto para no
-perder ningún pago.
+Las notificaciones del paquete de Yape con título `Confirmación de Pago` (con o sin tilde, sin distinguir mayúsculas y
+recortado) que no encajan en ningún esquema del catálogo se clasifican como `PAQUETE_SIN_ESQUEMA` y se guardan igual en
+Room con `remitente` y `monto` nulos y su `texto_crudo` intacto para no perder ningún pago.
+
+Si el título llega nulo o vacío (`null` o en blanco), el reconocedor decide de forma conservadora para no perder pagos:
+intenta encajar el texto contra los esquemas del catálogo (`RECONOCIDA` si coincide) y, si no encaja, clasifica la
+notificación como `PAQUETE_SIN_ESQUEMA`.
+
+Solo un título presente y distinto de `Confirmación de Pago` (como avisos promocionales, p. ej. `Tu Claro se yapea`,
+`Buen Provecho llegó a Promos`, `Envía platita y GANA`) se clasifica como `NO_ES_PAGO`: el listener la ignora igual
+que `RESUMEN_DE_GRUPO` (no guarda, no publica y no cancela la notificación) y registra una línea en Logcat sin título ni
+texto de la notificación.
 
 **Procedimiento para agregar un esquema nuevo:**
 

@@ -10,11 +10,16 @@ class ReconocedorNotificacionesTest {
     @Test
     fun catalogoContienePaqueteYapeYEsquemaValidado() {
         assertEquals("com.bcp.innovacxion.yapeapp", CatalogoEsquemas.PAQUETE_YAPE)
-        assertEquals(1, CatalogoEsquemas.ESQUEMAS.size)
-        val esquema = CatalogoEsquemas.ESQUEMAS.first()
-        assertEquals("YAPE_PAGO_CON_CODIGO_V1", esquema.id)
-        assertEquals(CatalogoEsquemas.PAQUETE_YAPE, esquema.paquete)
-        assertEquals("2026-11-30", esquema.validadoEl)
+        assertEquals(2, CatalogoEsquemas.ESQUEMAS.size)
+        val esquemaConCodigo = CatalogoEsquemas.ESQUEMAS[0]
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", esquemaConCodigo.id)
+        assertEquals(CatalogoEsquemas.PAQUETE_YAPE, esquemaConCodigo.paquete)
+        assertEquals("2026-11-30", esquemaConCodigo.validadoEl)
+
+        val esquemaOtraBilletera = CatalogoEsquemas.ESQUEMAS[1]
+        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", esquemaOtraBilletera.id)
+        assertEquals(CatalogoEsquemas.PAQUETE_YAPE, esquemaOtraBilletera.paquete)
+        assertEquals("2026-12-03", esquemaOtraBilletera.validadoEl)
     }
 
     @Test
@@ -173,7 +178,7 @@ class ReconocedorNotificacionesTest {
             texto = "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
             textoLargo = null
         )
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, otroTitulo.categoria)
+        assertEquals(CategoriaReconocimiento.NO_ES_PAGO, otroTitulo.categoria)
         assertNull(otroTitulo.remitente)
         assertNull(otroTitulo.monto)
     }
@@ -282,7 +287,11 @@ class ReconocedorNotificacionesTest {
             texto = "Juan Pérez te envió un pago por S/ 10.00. El cód. de seguridad es: 123",
             textoLargo = null
         )
-        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, conError.categoria)
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, conError.categoria)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", conError.esquemaId)
+        assertEquals("Juan Pérez", conError.remitente)
+        assertEquals("10.00", conError.monto)
+        assertEquals("123", conError.codigoSeguridad)
         assertEquals("Juan Pérez te envió un pago por S/ 10.00. El cód. de seguridad es: 123", conError.textoCrudo)
     }
 
@@ -308,5 +317,230 @@ class ReconocedorNotificacionesTest {
         assertEquals("José Peña", res.remitente)
         assertEquals("19.90", res.monto)
         assertNull(res.codigoSeguridad)
+    }
+
+    @Test
+    fun reconocePagosDesdeOtraBilleteraConNombresYMontoNormalizado() {
+        data class CasoOtraBilletera(
+            val texto: String,
+            val remitenteEsperado: String,
+            val montoEsperado: String
+        )
+
+        val casos = listOf(
+            CasoOtraBilletera("Yape! LUIS PEREZ te envió un pago por S/ 0.5", "LUIS PEREZ", "0.50"),
+            CasoOtraBilletera("Yape! LUIS PEREZ te envió un pago por S/ 7", "LUIS PEREZ", "7.00"),
+            CasoOtraBilletera("Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 15", "MARTA SOFIA RIOS CALLE", "15.00"),
+            CasoOtraBilletera("Yape! MARTA SOFIA RIOS CALLE HUAMAN te envió un pago por S/ 450", "MARTA SOFIA RIOS CALLE HUAMAN", "450.00"),
+            CasoOtraBilletera("Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5", "MARTA SOFIA RIOS CALLE", "19.50"),
+            CasoOtraBilletera("Yape! Marta Sofia Rios Calle te envió un pago por S/ 2.75", "Marta Sofia Rios Calle", "2.75"),
+            CasoOtraBilletera("Yape! MARÍA ÁNGELA ÑAUPARI PÉREZ te envió un pago por S/ 10.25", "MARÍA ÁNGELA ÑAUPARI PÉREZ", "10.25"),
+            CasoOtraBilletera("Yape! José Peña te envió un pago por S/ 1,250.50", "José Peña", "1250.50"),
+            CasoOtraBilletera("Yape! CARLOS ALBERTO PEREZ GOMEZ te envió un pago por S/ 9999999999.99", "CARLOS ALBERTO PEREZ GOMEZ", "9999999999.99"),
+            CasoOtraBilletera("Yape!   MARTA   SOFIA   RIOS   te   envió   un   pago   por   S/   19.5\n", "MARTA SOFIA RIOS", "19.50"),
+            CasoOtraBilletera("Yape! JUAN TE ENVIÓ PEREZ te envió un pago por S/ 19.5", "JUAN TE ENVIÓ PEREZ", "19.50"),
+            CasoOtraBilletera("Yape! BODEGA S/N te envió un pago por S/ 19.5", "BODEGA S/N", "19.50"),
+            CasoOtraBilletera("Yape! TIENDA S/ A te envió un pago por S/ 19.5", "TIENDA S/ A", "19.50")
+        )
+
+        for (caso in casos) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = caso.texto,
+                textoLargo = caso.texto
+            )
+            assertEquals("Debe reconocer: ${caso.texto}", CategoriaReconocimiento.RECONOCIDA, res.categoria)
+            assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", res.esquemaId)
+            assertEquals(caso.remitenteEsperado, res.remitente)
+            assertEquals(caso.montoEsperado, res.monto)
+            assertNull(res.codigoSeguridad)
+        }
+    }
+
+    @Test
+    fun rechazaOtraBilleteraInvalidaYMantieneConfirmacionDesconocidaComoSinEsquema() {
+        // Sin prefijo Yape! no encaja en YAPE_PAGO_OTRA_BILLETERA_V1
+        val soloOtraBilletera = ReconocedorNotificaciones(
+            esquemas = listOf(CatalogoEsquemas.YAPE_PAGO_OTRA_BILLETERA_V1)
+        )
+        val sinPrefijo = soloOtraBilletera.reconocer(
+            paquete = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5",
+            textoLargo = null
+        )
+        assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, sinPrefijo.categoria)
+
+        // Punto final extra, prefijo Yape! no literal, monto 0, 0.00, 3 decimales, negativos y texto desconocido
+        val invalidos = listOf(
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5.",
+            "yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5",
+            "YAPE! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5",
+            "¡Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5",
+            "Yape ! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 0",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 0.00",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 1.234",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ -10.00",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 10000000000.00",
+            "Formato desconocido de pago"
+        )
+        for (texto in invalidos) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = texto,
+                textoLargo = texto
+            )
+            assertEquals("Debe ser PAQUETE_SIN_ESQUEMA para: $texto", CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, res.categoria)
+            assertNull(res.esquemaId)
+            assertNull(res.remitente)
+            assertNull(res.monto)
+        }
+    }
+
+    @Test
+    fun clasificaPromocionesYTextosConTituloDistintoComoNoEsPago() {
+        val promociones = listOf(
+            "Tu Claro se yapea" to "Recarga hoy y gana hasta S/ 3,000 con la ruleta 🎉",
+            "Buen Provecho llegó a Promos" to "Disfruta combos desde S/ 12.90 pagando con Yape 🍔",
+            "Envía platita y GANA" to "Participa por premios de S/ 500 cada semana 💸",
+            "Promos exclusivas para ti" to "Aprovecha 40% de descuento hasta S/ 50.00 en tiendas seleccionadas"
+        )
+        for ((titulo, texto) in promociones) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = titulo,
+                texto = texto,
+                textoLargo = texto
+            )
+            assertEquals("Debe ser NO_ES_PAGO para titulo '$titulo'", CategoriaReconocimiento.NO_ES_PAGO, res.categoria)
+            assertNull(res.esquemaId)
+            assertNull(res.remitente)
+            assertNull(res.monto)
+        }
+
+        val textosDePagoConOtroTitulo = listOf(
+            "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5"
+        )
+        for (texto in textosDePagoConOtroTitulo) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Aviso de Yape",
+                texto = texto,
+                textoLargo = texto
+            )
+            assertEquals(CategoriaReconocimiento.NO_ES_PAGO, res.categoria)
+            assertNull(res.remitente)
+            assertNull(res.monto)
+        }
+    }
+
+    @Test(timeout = 2000)
+    fun otraBilleteraSinRetrocesoCatastrofico() {
+        val inicioMs = System.currentTimeMillis()
+        val trampas = listOf(
+            "Yape! " + "A ".repeat(50_000) + "te envió un pago por S/ 10.00!",
+            "Yape! " + "te envió S/ ".repeat(10_000) + "X",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ " + "123,".repeat(25_000) + "X",
+            "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ " + "9".repeat(102_400) + "."
+        )
+        for (trampa in trampas) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = trampa,
+                textoLargo = null
+            )
+            assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, res.categoria)
+        }
+        val duracionMs = System.currentTimeMillis() - inicioMs
+        assertTrue("Posible retroceso catastrofico: tardo ${duracionMs}ms", duracionMs < 1500)
+    }
+
+    @Test
+    fun ordenDeCatalogoNoConfundeEsquemasYConservaPagosConTituloNuloOVacio() {
+        // Texto con codigo nunca cae en otra billetera y texto de otra billetera nunca cae en con codigo
+        val conCodigo = ReconocedorNotificaciones.reconocer(
+            paquete = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+            textoLargo = null
+        )
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, conCodigo.categoria)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", conCodigo.esquemaId)
+
+        val otraBilletera = ReconocedorNotificaciones.reconocer(
+            paquete = CatalogoEsquemas.PAQUETE_YAPE,
+            titulo = "Confirmación de Pago",
+            texto = "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5",
+            textoLargo = null
+        )
+        assertEquals(CategoriaReconocimiento.RECONOCIDA, otraBilletera.categoria)
+        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", otraBilletera.esquemaId)
+
+        // Titulo nulo o vacio con texto de pago valido -> RECONOCIDA (conservador para no perder pagos)
+        val titulosAusentes = listOf<CharSequence?>(null, "", "   ")
+        for (tituloAusente in titulosAusentes) {
+            val resCod = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = tituloAusente,
+                texto = "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+                textoLargo = null
+            )
+            assertEquals(CategoriaReconocimiento.RECONOCIDA, resCod.categoria)
+            assertEquals("YAPE_PAGO_CON_CODIGO_V1", resCod.esquemaId)
+            assertEquals("Marta Rio*", resCod.remitente)
+            assertEquals("10.00", resCod.monto)
+            assertEquals("264", resCod.codigoSeguridad)
+
+            val resOtra = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = tituloAusente,
+                texto = "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5",
+                textoLargo = null
+            )
+            assertEquals(CategoriaReconocimiento.RECONOCIDA, resOtra.categoria)
+            assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", resOtra.esquemaId)
+            assertEquals("MARTA SOFIA RIOS CALLE", resOtra.remitente)
+            assertEquals("19.50", resOtra.monto)
+
+            val resDesconocido = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = tituloAusente,
+                texto = "Texto de pago desconocido",
+                textoLargo = null
+            )
+            assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, resDesconocido.categoria)
+        }
+
+        // Variantes validas del titulo Confirmación de Pago (con/sin tilde, mayusculas/minusculas, recortado)
+        val titulosConfirmacion = listOf(
+            "Confirmación de Pago",
+            "Confirmacion de Pago",
+            "CONFIRMACIÓN DE PAGO",
+            "  confirmacion de pago  ",
+            "\nConfirmación de Pago\t"
+        )
+        for (tituloValido in titulosConfirmacion) {
+            val reconocida = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = tituloValido,
+                texto = "Yape! LUIS PEREZ te envió un pago por S/ 7",
+                textoLargo = null
+            )
+            assertEquals(CategoriaReconocimiento.RECONOCIDA, reconocida.categoria)
+
+            val sinEsquema = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = tituloValido,
+                texto = "Mensaje sin esquema",
+                textoLargo = null
+            )
+            assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, sinEsquema.categoria)
+        }
     }
 }
