@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 2,
-    "identityHash": "379f591e111d11be9d0ec5169dbda665",
+    "identityHash": "6322133149664a7247744bb89a06dd82",
     "entities": [
       {
         "tableName": "pagos",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`clave` TEXT NOT NULL, `notif_key` TEXT NOT NULL, `post_time` INTEGER NOT NULL, `remitente` TEXT, `monto` TEXT, `codigo` TEXT, `esquema` TEXT NOT NULL, `texto_crudo` TEXT NOT NULL, `estado` TEXT NOT NULL, `guardado_en` INTEGER NOT NULL, `publicado_en` INTEGER, `seq_servidor` INTEGER, PRIMARY KEY(`clave`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`clave` TEXT NOT NULL, `notif_key` TEXT NOT NULL, `post_time` INTEGER NOT NULL, `remitente` TEXT, `monto` TEXT, `codigo` TEXT, `esquema` TEXT NOT NULL DEFAULT 'PAQUETE_SIN_ESQUEMA', `texto_crudo` TEXT NOT NULL, `estado` TEXT NOT NULL, `guardado_en` INTEGER NOT NULL, `publicado_en` INTEGER, `seq_servidor` INTEGER, PRIMARY KEY(`clave`))",
         "fields": [
           {
             "fieldPath": "clave",
@@ -45,7 +45,8 @@
             "fieldPath": "esquema",
             "columnName": "esquema",
             "affinity": "TEXT",
-            "notNull": true
+            "notNull": true,
+            "defaultValue": "'PAQUETE_SIN_ESQUEMA'"
           },
           {
             "fieldPath": "textoCrudo",
@@ -107,7 +108,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '379f591e111d11be9d0ec5169dbda665')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6322133149664a7247744bb89a06dd82')"
     ]
   }
 }

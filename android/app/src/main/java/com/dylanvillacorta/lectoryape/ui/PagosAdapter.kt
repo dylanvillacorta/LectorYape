@@ -1,6 +1,5 @@
 package com.dylanvillacorta.lectoryape.ui
 
-import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -36,42 +35,79 @@ class PagosAdapter : ListAdapter<PagoEntity, PagosAdapter.PagoViewHolder>(DiffCa
         private val warningText: TextView = itemView.findViewById(R.id.tv_item_warning)
         private val textoCrudoText: TextView = itemView.findViewById(R.id.tv_item_texto_crudo)
 
+        private val colorFondoNormal = itemView.context.getColor(R.color.pago_item_fondo_normal)
+        private val colorFondoWarning = itemView.context.getColor(R.color.pago_warning_fondo)
+        private val colorEstadoPendiente = itemView.context.getColor(R.color.pago_estado_pendiente)
+        private val colorEstadoPublicado = itemView.context.getColor(R.color.pago_estado_publicado)
+
         fun bind(pago: PagoEntity) {
             val context = itemView.context
             val sinEsquema = pago.esquema == PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA
             if (sinEsquema) {
-                itemView.setBackgroundColor(context.getColor(R.color.pago_warning_fondo))
+                itemView.setBackgroundColor(colorFondoWarning)
                 warningText.visibility = View.VISIBLE
                 textoCrudoText.text = pago.textoCrudo
                 textoCrudoText.visibility = View.VISIBLE
             } else {
-                itemView.setBackgroundColor(context.getColor(R.color.pago_item_fondo_normal))
+                itemView.setBackgroundColor(colorFondoNormal)
                 warningText.visibility = View.GONE
+                textoCrudoText.text = null
                 textoCrudoText.visibility = View.GONE
             }
 
-            remitenteText.text = pago.remitente?.takeIf { it.isNotBlank() }
+            val remitenteMostrar = pago.remitente?.takeIf { it.isNotBlank() }
                 ?: context.getString(R.string.payment_sender_unknown)
-            montoText.text = FormateadorEventoPago.formatearMontoSoles(pago.monto)
-            fechaText.text = FormateadorEventoPago.formatearFechaLima(pago.postTime)
+            val montoMostrar = FormateadorEventoPago.formatearMontoSoles(pago.monto)
+            val fechaMostrar = FormateadorEventoPago.formatearFechaLima(pago.postTime)
 
-            when (pago.estado) {
+            remitenteText.text = remitenteMostrar
+            montoText.text = montoMostrar
+            fechaText.text = fechaMostrar
+
+            val estadoMostrar = when (pago.estado) {
                 EstadoPago.PENDIENTE -> {
-                    estadoText.text = context.getString(R.string.payment_status_pending)
-                    estadoText.setTextColor(Color.parseColor("#E65100"))
+                    estadoText.setTextColor(colorEstadoPendiente)
+                    context.getString(R.string.payment_status_pending)
                 }
                 EstadoPago.PUBLICADO -> {
-                    estadoText.text = context.getString(R.string.payment_status_published)
-                    estadoText.setTextColor(Color.parseColor("#2E7D32"))
+                    estadoText.setTextColor(colorEstadoPublicado)
+                    context.getString(R.string.payment_status_published)
                 }
             }
+            estadoText.text = estadoMostrar
 
             val seq = pago.seqServidor
-            if (seq != null) {
-                seqText.text = context.getString(R.string.payment_seq_format, seq)
+            val seqMostrar = if (seq != null) {
+                val textoSeq = context.getString(R.string.payment_seq_format, seq)
+                seqText.text = textoSeq
                 seqText.visibility = View.VISIBLE
+                textoSeq
             } else {
+                seqText.text = null
                 seqText.visibility = View.GONE
+                null
+            }
+
+            itemView.contentDescription = buildString {
+                if (sinEsquema) {
+                    append(context.getString(R.string.payment_warning_unhandled))
+                    append(", ")
+                }
+                append(remitenteMostrar)
+                append(", ")
+                append(montoMostrar)
+                append(", ")
+                append(fechaMostrar)
+                append(", ")
+                append(estadoMostrar)
+                if (seqMostrar != null) {
+                    append(", ")
+                    append(seqMostrar)
+                }
+                if (sinEsquema) {
+                    append(", ")
+                    append(pago.textoCrudo)
+                }
             }
         }
     }

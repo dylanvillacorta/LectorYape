@@ -272,4 +272,83 @@ class PublicadorPagosTest {
         assertNull(cliente.enviados[0].codigo)
         assertEquals("PAQUETE_SIN_ESQUEMA", cliente.enviados[0].esquema)
     }
+
+    @Test
+    fun pagoPendienteSha256PrevioAMigracionConservaClaveYQuedaPendienteAnte400SinBloquearNuevos() = runTest {
+        val claveSha256Legada = "b".repeat(64)
+        val claveSha512Nueva = "c".repeat(128)
+        val repo = FakeRepositorio(
+            listOf(
+                PagoPendiente(
+                    clave = claveSha256Legada,
+                    notifKey = "0|com.bcp.innovacxion.yapeapp|10|null|1000",
+                    postTime = 1732633500000L,
+                    remitente = "Ana",
+                    monto = "15.00",
+                    codigo = null,
+                    esquema = "PAQUETE_SIN_ESQUEMA",
+                    textoCrudo = "Ana te envio S/ 15.00"
+                ),
+                PagoPendiente(
+                    clave = claveSha512Nueva,
+                    notifKey = "0|com.bcp.innovacxion.yapeapp|11|null|2000",
+                    postTime = 1732633600000L,
+                    remitente = "Marta Rio*",
+                    monto = "20.00",
+                    codigo = "264",
+                    esquema = "YAPE_PAGO_CON_CODIGO_V1",
+                    textoCrudo = "Marta Rio* te envió un pago por S/ 20.00. El cód. de seguridad es: 264"
+                )
+            )
+        )
+        val cliente = FakeCliente { p ->
+            if (p.clave.length != 128) {
+                ResultadoEnvioPago.ErrorPermanente(
+                    codigoHttp = 400,
+                    detail = "clave debe tener 128 hex SHA-512"
+                )
+            } else {
+                ResultadoEnvioPago.Exito(seq = 101L, duplicado = false)
+            }
+        }
+        val publicador = PublicadorPagos(repo, FakeConfig(), cliente) { 20000L }
+
+        val resultado = publicador.publicarPendientes()
+
+        assertEquals(ResultadoCicloPublicacion.Completado(publicados = 1, erroresPermanentes = 1), resultado)
+        assertEquals(listOf(claveSha256Legada, claveSha512Nueva), cliente.enviados.map { it.clave })
+        assertEquals(null, repo.publicados[claveSha256Legada])
+        assertEquals(101L to 20000L, repo.publicados[claveSha512Nueva])
+        assertEquals(
+            listOf(Triple(claveSha256Legada, 400, "clave debe tener 128 hex SHA-512")),
+            repo.errores
+        )
+        assertEquals(listOf(claveSha256Legada), repo.obtenerPendientesOrdenados().map { it.clave })
+    }
+
+    @Test
+    fun releaseRechazaUrlHttpGuardadaPreviamenteYDejaPagoPendienteSinEnviarTrafico() = runTest {
+        val repo = FakeRepositorio(listOf(pago("d".repeat(128), 1000L)))
+        var llamadasRed = 0
+        val okHttp = okhttp3.OkHttpClient.Builder()
+            .addInterceptor {
+                llamadasRed++
+                throw AssertionError("No debio salir trafico HTTP en release")
+            }
+            .build()
+        val clienteRelease = com.dylanvillacorta.lectoryape.net.ClienteLectorYapeHttp(
+            httpClient = okHttp,
+            permitirHttp = false
+        )
+        val configConHttpGuardada = FakeConfig(url = "http://10.0.2.2:30620")
+        val publicador = PublicadorPagos(repo, configConHttpGuardada, clienteRelease) { 30000L }
+
+        val resultado = publicador.publicarPendientes()
+
+        assertEquals(ResultadoCicloPublicacion.Completado(publicados = 0, erroresPermanentes = 1), resultado)
+        assertEquals(0, llamadasRed)
+        assertTrue(repo.publicados.isEmpty())
+        assertEquals(1, repo.obtenerPendientesOrdenados().size)
+        assertEquals(0, repo.errores.single().second)
+    }
 }

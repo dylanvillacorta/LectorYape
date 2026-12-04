@@ -52,7 +52,9 @@ class MigracionBaseTest {
             close()
         }
 
-        helper.runMigrationsAndValidate(TEST_DB, 2, true, LectorYapeDatabase.MIGRATION_1_2).close()
+        val migrada = helper.runMigrationsAndValidate(TEST_DB, 2, true, LectorYapeDatabase.MIGRATION_1_2)
+        val columnasMigradas = leerColumnasPagos(migrada)
+        migrada.close()
 
         val db = Room.databaseBuilder(
             InstrumentationRegistry.getInstrumentation().targetContext,
@@ -77,9 +79,87 @@ class MigracionBaseTest {
             assertEquals(7L, publicado.seqServidor)
             assertNull(publicado.codigo)
             assertEquals(PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA, publicado.esquema)
+
+            val columnasRuntime = leerColumnasPagos(db.openHelper.readableDatabase)
+            assertEquals(columnasMigradas, columnasRuntime)
         } finally {
             db.close()
         }
+    }
+
+    @Test
+    @Throws(IOException::class)
+    fun instalacionNuevaVersion2CoincideConTablaMigradaYAceptaPagos() = runTest {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase(FRESH_DB)
+
+        val esquemaExportadoV2 = helper.createDatabase(FRESH_DB, 2)
+        val columnasDesdeJson = leerColumnasPagos(esquemaExportadoV2)
+        esquemaExportadoV2.close()
+
+        context.deleteDatabase(FRESH_DB)
+        val dbNueva = Room.databaseBuilder(
+            context,
+            LectorYapeDatabase::class.java,
+            FRESH_DB
+        ).build()
+        try {
+            helper.closeWhenFinished(dbNueva)
+            val nuevo = PagoEntity(
+                clave = "a".repeat(128),
+                notifKey = "0|com.bcp.innovacxion.yapeapp|1|null|1000",
+                postTime = 3000L,
+                remitente = "Marta Rio*",
+                monto = "12.50",
+                codigo = "264",
+                esquema = "YAPE_PAGO_CON_CODIGO_V1",
+                textoCrudo = "Marta Rio* te envió un pago por S/ 12.50. El cód. de seguridad es: 264",
+                estado = EstadoPago.PENDIENTE,
+                guardadoEn = 3001L
+            )
+            assertEquals(ResultadoGuardado.INSERTADO, dbNueva.pagoDao().guardarYConfirmar(nuevo))
+            val leido = dbNueva.pagoDao().obtenerPorClave(nuevo.clave)
+            assertNotNull(leido)
+            assertEquals("264", leido!!.codigo)
+            assertEquals("YAPE_PAGO_CON_CODIGO_V1", leido.esquema)
+
+            val columnasInstalacionNueva = leerColumnasPagos(dbNueva.openHelper.readableDatabase)
+            assertEquals(columnasDesdeJson, columnasInstalacionNueva)
+            assertEquals("'PAQUETE_SIN_ESQUEMA'", columnasInstalacionNueva["esquema"]?.defaultValue)
+        } finally {
+            dbNueva.close()
+            context.deleteDatabase(FRESH_DB)
+        }
+    }
+
+    private data class ColumnaSqlite(
+        val nombre: String,
+        val tipo: String,
+        val notNull: Int,
+        val defaultValue: String?,
+        val pk: Int
+    )
+
+    private fun leerColumnasPagos(db: androidx.sqlite.db.SupportSQLiteDatabase): Map<String, ColumnaSqlite> {
+        val resultado = linkedMapOf<String, ColumnaSqlite>()
+        db.query("PRAGMA table_info(`pagos`)").use { cursor ->
+            val idxName = cursor.getColumnIndexOrThrow("name")
+            val idxType = cursor.getColumnIndexOrThrow("type")
+            val idxNotNull = cursor.getColumnIndexOrThrow("notnull")
+            val idxDflt = cursor.getColumnIndexOrThrow("dflt_value")
+            val idxPk = cursor.getColumnIndexOrThrow("pk")
+            while (cursor.moveToNext()) {
+                val nombre = cursor.getString(idxName)
+                resultado[nombre] = ColumnaSqlite(
+                    nombre = nombre,
+                    tipo = cursor.getString(idxType),
+                    notNull = cursor.getInt(idxNotNull),
+                    defaultValue = if (cursor.isNull(idxDflt)) null else cursor.getString(idxDflt),
+                    pk = cursor.getInt(idxPk)
+                )
+            }
+        }
+        return resultado
     }
 
     @Test
@@ -92,5 +172,6 @@ class MigracionBaseTest {
 
     companion object {
         private const val TEST_DB = "lectoryape-migration-test.db"
+        private const val FRESH_DB = "lectoryape-fresh-v2-test.db"
     }
 }

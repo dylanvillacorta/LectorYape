@@ -102,7 +102,7 @@ class PublicadorPagos(
                 remitente = pago.remitente?.takeIf { it.isNotBlank() },
                 monto = pago.monto?.takeIf { it.isNotBlank() },
                 codigo = pago.codigo?.takeIf { it.isNotBlank() },
-                esquema = pago.esquema,
+                esquema = pago.esquema.takeIf { it.isNotBlank() } ?: "PAQUETE_SIN_ESQUEMA",
                 textoCrudo = pago.textoCrudo
             )
 

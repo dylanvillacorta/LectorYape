@@ -87,7 +87,18 @@ internal class ProcesadorPagoRoom(
                 postTime = record.postTimeMs
             )
 
-            val etiquetaEsquema = reconocimiento.esquemaId ?: CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA.name
+            val etiquetaEsquema = when (reconocimiento.categoria) {
+                CategoriaReconocimiento.RECONOCIDA ->
+                    reconocimiento.esquemaId ?: CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA.name
+                CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA ->
+                    PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA
+                else -> CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA.name
+            }
+            val codigoPersistido = if (etiquetaEsquema == CatalogoEsquemas.YAPE_PAGO_CON_CODIGO_V1.id) {
+                reconocimiento.codigoSeguridad
+            } else {
+                null
+            }
 
             val pago = PagoEntity(
                 clave = clave,
@@ -95,7 +106,7 @@ internal class ProcesadorPagoRoom(
                 postTime = record.postTimeMs,
                 remitente = reconocimiento.remitente,
                 monto = reconocimiento.monto,
-                codigo = reconocimiento.codigoSeguridad,
+                codigo = codigoPersistido,
                 esquema = etiquetaEsquema,
                 textoCrudo = reconocimiento.textoCrudo,
                 estado = EstadoPago.PENDIENTE,

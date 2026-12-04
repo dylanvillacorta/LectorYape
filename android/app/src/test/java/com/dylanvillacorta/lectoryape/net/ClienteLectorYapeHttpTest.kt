@@ -119,7 +119,7 @@ class ClienteLectorYapeHttpTest {
     }
 
     @Test
-    fun enviarPagoOmiteRemitenteYMontoCuandoSonNulos() = runTest {
+    fun enviarPagoOmiteRemitenteMontoYCodigoCuandoSonNulos() = runTest {
         var capturedBody: String? = null
         val cliente = clienteConInterceptor { _, body ->
             capturedBody = body
@@ -129,13 +129,50 @@ class ClienteLectorYapeHttpTest {
         val resultado = cliente.enviarPago(
             urlBase = "https://yape.ejemplo.com",
             tokenApp = "tok",
-            pago = pagoEjemplo(remitente = null, monto = null)
+            pago = pagoEjemplo(
+                remitente = null,
+                monto = null,
+                codigo = null,
+                esquema = "PAQUETE_SIN_ESQUEMA"
+            )
         )
 
         assertEquals(ResultadoEnvioPago.Exito(seq = 123L, duplicado = true), resultado)
         val json = Json.parseToJsonElement(capturedBody!!).jsonObject
         assertFalse(json.containsKey("remitente"))
         assertFalse(json.containsKey("monto"))
+        assertFalse(json.containsKey("codigo"))
+        assertEquals("PAQUETE_SIN_ESQUEMA", json["esquema"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun enviarPagoSerializaOtraBilleteraSinCodigoYConEsquemaExacto() = runTest {
+        var capturedBody: String? = null
+        val cliente = clienteConInterceptor { _, body ->
+            capturedBody = body
+            201 to """{"seq":45,"duplicado":false}"""
+        }
+
+        val resultado = cliente.enviarPago(
+            urlBase = "https://yape.ejemplo.com",
+            tokenApp = "tok",
+            pago = pagoEjemplo(
+                remitente = "MARTA SOFIA RIOS CALLE",
+                monto = "19.50",
+                codigo = null,
+                esquema = "YAPE_PAGO_OTRA_BILLETERA_V1"
+            )
+        )
+
+        assertEquals(ResultadoEnvioPago.Exito(seq = 45L, duplicado = false), resultado)
+        val json = Json.parseToJsonElement(capturedBody!!).jsonObject
+        assertFalse(json.containsKey("codigo"))
+        assertFalse(capturedBody!!.contains("\"codigo\""))
+        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", json["esquema"]!!.jsonPrimitive.content)
+        assertEquals(
+            setOf("clave", "device_id", "notif_key", "post_time", "pagado_en", "remitente", "monto", "esquema", "texto_crudo"),
+            json.keys
+        )
     }
 
     @Test
@@ -180,16 +217,33 @@ class ClienteLectorYapeHttpTest {
     }
 
     @Test
-    fun validacionUrlRechazaHttpEnReleaseYAceptaEnDebug() = runTest {
+    fun validacionUrlRechazaHttpEnReleaseYAceptaSoloEmuladorOLocalhostEnDebug() = runTest {
+        var llamadasHttp = 0
         val clienteRelease = clienteConInterceptor(permitirHttp = false) { _, _ ->
+            llamadasHttp++
             200 to """{"status":"ok"}"""
         }
-        val clienteDebug = clienteConInterceptor(permitirHttp = true) { _, _ ->
-            200 to """{"status":"ok"}"""
+        val clienteDebug = clienteConInterceptor(permitirHttp = true) { req, _ ->
+            if (req.url.encodedPath == "/v1/latidos") {
+                204 to ""
+            } else {
+                200 to """{"status":"ok"}"""
+            }
         }
 
-        assertTrue(clienteRelease.verificarSalud("http://10.0.2.2:30620") is ResultadoSalud.ErrorPermanente)
+        val latido = Latido("550e8400-e29b-41d4-a716-446655440000", "0.1.0", 0, true)
+        for (urlHttp in listOf("http://10.0.2.2:30620", "http://localhost:30620", "http://pagos.ejemplo.com")) {
+            assertTrue(clienteRelease.verificarSalud(urlHttp) is ResultadoSalud.ErrorPermanente)
+            assertTrue(clienteRelease.enviarPago(urlHttp, "tok", pagoEjemplo()) is ResultadoEnvioPago.ErrorPermanente)
+            assertTrue(clienteRelease.enviarLatido(urlHttp, "tok", latido) is ResultadoLatido.ErrorPermanente)
+        }
+        assertEquals(0, llamadasHttp)
+
         assertEquals(ResultadoSalud.Ok, clienteDebug.verificarSalud("http://10.0.2.2:30620"))
+        assertEquals(ResultadoSalud.Ok, clienteDebug.verificarSalud("http://localhost:30620"))
+        assertEquals(ResultadoLatido.Ok, clienteDebug.enviarLatido("http://localhost:30620", "tok", latido))
+        assertTrue(clienteDebug.verificarSalud("http://pagos.ejemplo.com") is ResultadoSalud.ErrorPermanente)
+        assertTrue(clienteDebug.verificarSalud("http://127.0.0.1:30620") is ResultadoSalud.ErrorPermanente)
         assertEquals(ResultadoSalud.Ok, clienteRelease.verificarSalud("https://yape.ejemplo.com"))
     }
 

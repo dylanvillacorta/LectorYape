@@ -185,4 +185,53 @@ class LimpiezaPagoDaoTest {
         assertEquals(2, dao.contarPorEstado(EstadoPago.PENDIENTE))
         assertEquals(3, dao.contarPorEstado(EstadoPago.PUBLICADO))
     }
+
+    @Test
+    fun respetaLimiteExactoDe10DiasEnZonaAmericaLimaYNuncaBorraPendiente() = runTest {
+        val lima = LimpiadorPagosLocales.ZONA_LIMA
+        val ahoraLima = java.time.ZonedDateTime.of(2026, 11, 26, 23, 30, 0, 0, lima)
+        val ahoraMs = ahoraLima.toInstant().toEpochMilli()
+        val corteEnMs = ahoraLima.minusDays(10).toInstant().toEpochMilli()
+
+        dao.guardarYConfirmar(
+            pago(
+                clave = "pub-lima-expirado",
+                estado = EstadoPago.PUBLICADO,
+                postTime = corteEnMs - 1L,
+                guardadoEn = corteEnMs - 1L,
+                publicadoEn = corteEnMs - 1L,
+                seqServidor = 10L
+            )
+        )
+        dao.guardarYConfirmar(
+            pago(
+                clave = "pub-lima-en-limite",
+                estado = EstadoPago.PUBLICADO,
+                postTime = corteEnMs,
+                guardadoEn = corteEnMs,
+                publicadoEn = corteEnMs,
+                seqServidor = 11L
+            )
+        )
+        dao.guardarYConfirmar(
+            pago(
+                clave = "pend-lima-muy-antiguo",
+                estado = EstadoPago.PENDIENTE,
+                postTime = ahoraLima.minusDays(60).toInstant().toEpochMilli(),
+                guardadoEn = ahoraLima.minusDays(60).toInstant().toEpochMilli(),
+                publicadoEn = null,
+                seqServidor = null
+            )
+        )
+
+        val borrados = LimpiadorPagosLocales(
+            repositorio = { corte -> dao.borrarPublicadosAnterioresA(corte) },
+            reloj = { ahoraMs }
+        ).limpiar()
+
+        assertEquals(1, borrados)
+        assertNull(dao.obtenerPorClave("pub-lima-expirado"))
+        assertNotNull(dao.obtenerPorClave("pub-lima-en-limite"))
+        assertNotNull(dao.obtenerPorClave("pend-lima-muy-antiguo"))
+    }
 }

@@ -62,7 +62,7 @@ data class PagoEntity(
     @ColumnInfo(name = "codigo")
     val codigo: String? = null,
 
-    @ColumnInfo(name = "esquema")
+    @ColumnInfo(name = "esquema", defaultValue = "'$ESQUEMA_PAQUETE_SIN_ESQUEMA'")
     val esquema: String = ESQUEMA_PAQUETE_SIN_ESQUEMA,
 
     @ColumnInfo(name = "texto_crudo")

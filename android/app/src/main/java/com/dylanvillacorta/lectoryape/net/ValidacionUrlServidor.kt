@@ -9,6 +9,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 object ValidacionUrlServidor {
 
+    private val HOSTS_HTTP_DEBUG = setOf("10.0.2.2", "localhost")
+
     fun validarYNormalizar(urlCruda: String?, permitirHttp: Boolean): HttpUrl? {
         val limpia = urlCruda?.trim()?.trimEnd('/') ?: return null
         if (limpia.isBlank()) return null
@@ -16,7 +18,7 @@ object ValidacionUrlServidor {
         val parsed = limpia.toHttpUrlOrNull() ?: return null
         val esquemaValido = when (parsed.scheme.lowercase()) {
             "https" -> true
-            "http" -> permitirHttp
+            "http" -> permitirHttp && parsed.host.lowercase() in HOSTS_HTTP_DEBUG
             else -> false
         }
         if (!esquemaValido || parsed.host.isBlank()) {
