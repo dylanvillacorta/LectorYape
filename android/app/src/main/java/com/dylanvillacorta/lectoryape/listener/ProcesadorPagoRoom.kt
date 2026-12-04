@@ -87,12 +87,16 @@ internal class ProcesadorPagoRoom(
                 postTime = record.postTimeMs
             )
 
+            val etiquetaEsquema = reconocimiento.esquemaId ?: CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA.name
+
             val pago = PagoEntity(
                 clave = clave,
                 notifKey = notifKey,
                 postTime = record.postTimeMs,
                 remitente = reconocimiento.remitente,
                 monto = reconocimiento.monto,
+                codigo = reconocimiento.codigoSeguridad,
+                esquema = etiquetaEsquema,
                 textoCrudo = reconocimiento.textoCrudo,
                 estado = EstadoPago.PENDIENTE,
                 guardadoEn = relojMs()
@@ -101,8 +105,6 @@ internal class ProcesadorPagoRoom(
             val resultado = runBlocking(Dispatchers.IO) {
                 daoProvider().guardarYConfirmar(pago)
             }
-
-            val etiquetaEsquema = reconocimiento.esquemaId ?: CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA.name
 
             when (resultado) {
                 ResultadoGuardado.INSERTADO -> {

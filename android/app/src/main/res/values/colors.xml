@@ -6,4 +6,7 @@
     <color name="todo_listo_fondo">#E8F5E9</color>
     <color name="todo_listo_borde">#2E7D32</color>
     <color name="todo_listo_texto">#1B5E20</color>
+    <color name="pago_item_fondo_normal">#F5F5F5</color>
+    <color name="pago_warning_fondo">#FFE0B2</color>
+    <color name="pago_warning_etiqueta">#E65100</color>
 </resources>

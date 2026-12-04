@@ -237,11 +237,13 @@ class PublicadorPagosTest {
         val repo = FakeRepositorio(
             listOf(
                 PagoPendiente(
-                    clave = "a".repeat(64),
+                    clave = "a".repeat(128),
                     notifKey = "0|yape|1",
                     postTime = 1732633500000L,
                     remitente = "   ",
                     monto = "",
+                    codigo = "  ",
+                    esquema = "PAQUETE_SIN_ESQUEMA",
                     textoCrudo = "Yape! Pago recibido"
                 )
             )
@@ -267,5 +269,7 @@ class PublicadorPagosTest {
         assertEquals("2024-11-26T10:05:00-05:00", cliente.enviados[0].pagadoEn)
         assertNull(cliente.enviados[0].remitente)
         assertNull(cliente.enviados[0].monto)
+        assertNull(cliente.enviados[0].codigo)
+        assertEquals("PAQUETE_SIN_ESQUEMA", cliente.enviados[0].esquema)
     }
 }

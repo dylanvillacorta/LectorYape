@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
  * Base de datos local Room de LectorYape.
@@ -12,7 +14,7 @@ import androidx.room.TypeConverters
  */
 @Database(
     entities = [PagoEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(LectorYapeConverters::class)
@@ -23,6 +25,15 @@ abstract class LectorYapeDatabase : RoomDatabase() {
     companion object {
         const val DATABASE_NAME = "lectoryape.db"
 
+        val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE pagos ADD COLUMN codigo TEXT")
+                db.execSQL(
+                    "ALTER TABLE pagos ADD COLUMN esquema TEXT NOT NULL DEFAULT '${PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA}'"
+                )
+            }
+        }
+
         @Volatile
         private var instancia: LectorYapeDatabase? = null
 
@@ -32,7 +43,10 @@ abstract class LectorYapeDatabase : RoomDatabase() {
                     context.applicationContext,
                     LectorYapeDatabase::class.java,
                     DATABASE_NAME
-                ).build().also { instancia = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { instancia = it }
             }
         }
     }

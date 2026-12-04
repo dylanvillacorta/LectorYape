@@ -5,13 +5,13 @@ import java.security.MessageDigest
 
 /**
  * Calculo puro de la clave de idempotencia segun ARQUITECTURA §3.4:
- * SHA-256(device_id + "|" + key + "|" + postTime) en hexadecimal minusculas.
+ * SHA-512(device_id + "|" + key + "|" + postTime) en hexadecimal minusculas (128 caracteres).
  */
 object IdempotenciaPagos {
 
     fun calcularClave(deviceId: String, notifKey: String, postTime: Long): String {
         val entrada = "$deviceId|$notifKey|$postTime"
-        val digest = MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance("SHA-512")
             .digest(entrada.toByteArray(StandardCharsets.UTF_8))
         val hex = StringBuilder(digest.size * 2)
         for (byte in digest) {

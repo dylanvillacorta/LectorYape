@@ -63,6 +63,8 @@ class PublicadorPagosWorker(
                     postTime = entity.postTime,
                     remitente = entity.remitente,
                     monto = entity.monto,
+                    codigo = entity.codigo,
+                    esquema = entity.esquema,
                     textoCrudo = entity.textoCrudo
                 )
             }

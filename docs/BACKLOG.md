@@ -105,7 +105,7 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 - [x] **B22 — Guía de permisos y avisos en la app.** D7 (comprobación al abrir y en cada `onResume`, avisos arriba en
   Configuración con botones «Ver guía» y «Abrir ajustes», manual corto para Android 13 y notificación fija del servicio
   en primer plano con «Falta activar …»). Dep.: B20. Par.: B21.
-- [ ] **B23 — App: SHA-512, HTTPS estricto, Room v2, visor naranja y limpieza a 10 días.** D1 (clave SHA-512 en
+- [x] **B23 — App: SHA-512, HTTPS estricto, Room v2, visor naranja y limpieza a 10 días.** D1 (clave SHA-512 en
   `IdempotenciaPagos`), D2 (`network_security_config` en release y debug), D3 (Room v2, migración 1 a 2 con
   `MigrationTestHelper` y envío de `codigo` y `esquema` según el contrato), D4 (resaltado naranja «Warning no manejado»
   y texto crudo en visor para `PAQUETE_SIN_ESQUEMA`), D6 (limpieza local a los 10 días). Dep.: B21 y B22 (comparten

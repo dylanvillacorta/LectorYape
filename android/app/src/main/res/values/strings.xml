@@ -27,6 +27,7 @@
     <string name="payment_status_pending">Pendiente</string>
     <string name="payment_status_published">Publicado</string>
     <string name="payment_seq_format">Seq #%1$d</string>
+    <string name="payment_warning_unhandled">Warning no manejado</string>
     <string name="notification_listener_service_name">Lector de notificaciones Yape</string>
     <string name="notification_access_label">Acceso a notificaciones: %1$s</string>
     <string name="notification_access_active">Activo</string>

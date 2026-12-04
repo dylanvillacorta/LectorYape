@@ -197,10 +197,87 @@ class VisorEventosActivityTest {
                 val rv = activity.findViewById<RecyclerView>(R.id.rv_events)
                 assertEquals(500, rv.adapter?.itemCount)
                 val firstHolder = rv.findViewHolderForAdapterPosition(0)!!
-                assertEquals(
+                    assertEquals(
                     "Remitente 505",
                     firstHolder.itemView.findViewById<TextView>(R.id.tv_item_remitente).text.toString()
                 )
+            }
+        }
+    }
+
+    @Test
+    fun resaltaEnNaranjaYMuestraWarningYTextoCrudoParaPaqueteSinEsquema() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+
+        runBlocking {
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-con-esquema",
+                    notifKey = "k-1",
+                    postTime = 1_795_757_400_000L,
+                    remitente = "Marta Rio*",
+                    monto = "10.00",
+                    codigo = "264",
+                    esquema = "YAPE_PAGO_CON_CODIGO_V1",
+                    textoCrudo = "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
+                    estado = EstadoPago.PUBLICADO,
+                    guardadoEn = 1_795_757_401_000L,
+                    publicadoEn = 1_795_757_402_000L,
+                    seqServidor = 1L
+                )
+            )
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-sin-esquema",
+                    notifKey = "k-2",
+                    postTime = 1_795_757_500_000L,
+                    remitente = null,
+                    monto = null,
+                    codigo = null,
+                    esquema = PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA,
+                    textoCrudo = "Formato nuevo no reconocido S/ 99.00",
+                    estado = EstadoPago.PENDIENTE,
+                    guardadoEn = 1_795_757_501_000L
+                )
+            )
+        }
+
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val deadline = System.currentTimeMillis() + 5_000L
+            var itemCount = 0
+            while (System.currentTimeMillis() < deadline) {
+                scenario.onActivity { activity ->
+                    itemCount = activity.findViewById<RecyclerView>(R.id.rv_events).adapter?.itemCount ?: 0
+                }
+                if (itemCount == 2) break
+                Thread.sleep(100)
+            }
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val rv = activity.findViewById<RecyclerView>(R.id.rv_events)
+                assertEquals(2, rv.adapter?.itemCount)
+
+                val sinEsquemaHolder = rv.findViewHolderForAdapterPosition(0)!!
+                val conEsquemaHolder = rv.findViewHolderForAdapterPosition(1)!!
+
+                val warningSin = sinEsquemaHolder.itemView.findViewById<TextView>(R.id.tv_item_warning)
+                val crudoSin = sinEsquemaHolder.itemView.findViewById<TextView>(R.id.tv_item_texto_crudo)
+                assertEquals(View.VISIBLE, warningSin.visibility)
+                assertEquals(activity.getString(R.string.payment_warning_unhandled), warningSin.text.toString())
+                assertEquals(View.VISIBLE, crudoSin.visibility)
+                assertEquals("Formato nuevo no reconocido S/ 99.00", crudoSin.text.toString())
+                val bgSin = (sinEsquemaHolder.itemView.background as android.graphics.drawable.ColorDrawable).color
+                assertEquals(activity.getColor(R.color.pago_warning_fondo), bgSin)
+
+                val warningCon = conEsquemaHolder.itemView.findViewById<TextView>(R.id.tv_item_warning)
+                val crudoCon = conEsquemaHolder.itemView.findViewById<TextView>(R.id.tv_item_texto_crudo)
+                assertEquals(View.GONE, warningCon.visibility)
+                assertEquals(View.GONE, crudoCon.visibility)
+                val bgCon = (conEsquemaHolder.itemView.background as android.graphics.drawable.ColorDrawable).color
+                assertEquals(activity.getColor(R.color.pago_item_fondo_normal), bgCon)
             }
         }
     }

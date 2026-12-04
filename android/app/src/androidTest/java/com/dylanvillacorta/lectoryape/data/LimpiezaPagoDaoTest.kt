@@ -55,31 +55,31 @@ class LimpiezaPagoDaoTest {
     )
 
     @Test
-    fun borraSoloPublicadosConMasDe24HorasYConservaPendientesYSinFecha() = runTest {
+    fun borraSoloPublicadosConMasDe10DiasYConservaPendientesYSinFecha() = runTest {
         val ahoraMs = 1_750_000_000_000L
         val unaHoraMs = 60L * 60L * 1000L
         val unDiaMs = 24L * unaHoraMs
         val corteEnMs = LimpiadorPagosLocales.calcularCorteMs(ahoraMs)
 
-        // 1. Publicado de hace 2 dias: debe borrarse.
+        // 1. Publicado de hace 11 dias: debe borrarse.
         val publicadoViejo = pago(
             clave = "pub-2-dias",
             estado = EstadoPago.PUBLICADO,
-            postTime = ahoraMs - 2 * unDiaMs,
-            guardadoEn = ahoraMs - 2 * unDiaMs,
-            publicadoEn = ahoraMs - 2 * unDiaMs,
+            postTime = ahoraMs - 11 * unDiaMs,
+            guardadoEn = ahoraMs - 11 * unDiaMs,
+            publicadoEn = ahoraMs - 11 * unDiaMs,
             seqServidor = 1L
         )
-        // 2. Publicado insertado como pendiente y marcado publicado via DAO: debe borrarse.
+        // 2. Publicado insertado como pendiente y marcado publicado via DAO (11 dias): debe borrarse.
         val publicadoViaTransicion = pago(
             clave = "pub-via-transicion",
             estado = EstadoPago.PENDIENTE,
-            postTime = ahoraMs - 2 * unDiaMs,
-            guardadoEn = ahoraMs - 2 * unDiaMs,
+            postTime = ahoraMs - 11 * unDiaMs,
+            guardadoEn = ahoraMs - 11 * unDiaMs,
             publicadoEn = null,
             seqServidor = null
         )
-        // 3. Publicado un milisegundo antes del corte (24h + 1ms): debe borrarse.
+        // 3. Publicado un milisegundo antes del corte (10 dias + 1ms): debe borrarse.
         val publicadoUnMsAntes = pago(
             clave = "pub-un-ms-antes-corte",
             estado = EstadoPago.PUBLICADO,
@@ -88,7 +88,7 @@ class LimpiezaPagoDaoTest {
             publicadoEn = corteEnMs - 1L,
             seqServidor = 2L
         )
-        // 4. Publicado exactamente en el corte (24h exactas): debe conservarse.
+        // 4. Publicado exactamente en el corte (10 dias exactos): debe conservarse.
         val publicadoEnCorte = pago(
             clave = "pub-en-corte",
             estado = EstadoPago.PUBLICADO,
@@ -106,12 +106,12 @@ class LimpiezaPagoDaoTest {
             publicadoEn = ahoraMs - unaHoraMs,
             seqServidor = 4L
         )
-        // 6. Pendiente de hace 10 dias: nunca debe borrarse.
+        // 6. Pendiente de hace 15 dias: nunca debe borrarse.
         val pendienteViejo = pago(
             clave = "pend-10-dias",
             estado = EstadoPago.PENDIENTE,
-            postTime = ahoraMs - 10 * unDiaMs,
-            guardadoEn = ahoraMs - 10 * unDiaMs,
+            postTime = ahoraMs - 15 * unDiaMs,
+            guardadoEn = ahoraMs - 15 * unDiaMs,
             publicadoEn = null,
             seqServidor = null
         )
@@ -119,17 +119,17 @@ class LimpiezaPagoDaoTest {
         val pendienteConFechaVieja = pago(
             clave = "pend-con-fecha-vieja",
             estado = EstadoPago.PENDIENTE,
-            postTime = ahoraMs - 10 * unDiaMs,
-            guardadoEn = ahoraMs - 10 * unDiaMs,
-            publicadoEn = ahoraMs - 10 * unDiaMs,
+            postTime = ahoraMs - 15 * unDiaMs,
+            guardadoEn = ahoraMs - 15 * unDiaMs,
+            publicadoEn = ahoraMs - 15 * unDiaMs,
             seqServidor = null
         )
         // 8. Publicado sin publicado_en: no debe borrarse.
         val publicadoSinFecha = pago(
             clave = "pub-sin-fecha",
             estado = EstadoPago.PUBLICADO,
-            postTime = ahoraMs - 5 * unDiaMs,
-            guardadoEn = ahoraMs - 5 * unDiaMs,
+            postTime = ahoraMs - 15 * unDiaMs,
+            guardadoEn = ahoraMs - 15 * unDiaMs,
             publicadoEn = null,
             seqServidor = 5L
         )
@@ -150,7 +150,7 @@ class LimpiezaPagoDaoTest {
             dao.marcarPublicado(
                 clave = "pub-via-transicion",
                 seqServidor = 6L,
-                publicadoEn = ahoraMs - 2 * unDiaMs
+                publicadoEn = ahoraMs - 11 * unDiaMs
             )
         )
 

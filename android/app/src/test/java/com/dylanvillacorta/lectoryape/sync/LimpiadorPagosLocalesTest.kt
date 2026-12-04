@@ -7,9 +7,9 @@ import org.junit.Test
 class LimpiadorPagosLocalesTest {
 
     @Test
-    fun calcularCorteMsRestaExactamente24Horas() {
-        val ahoraMs = 1_700_000_000_000L
-        val esperado = ahoraMs - 86_400_000L
+    fun calcularCorteMsRestaExactamente10Dias() {
+        val ahoraMs = 1_750_000_000_000L
+        val esperado = ahoraMs - 10L * 86_400_000L
 
         assertEquals(esperado, LimpiadorPagosLocales.calcularCorteMs(ahoraMs))
     }
@@ -29,11 +29,11 @@ class LimpiadorPagosLocalesTest {
         val borrados = limpiador.limpiar()
 
         assertEquals(3, borrados)
-        assertEquals(ahoraMs - 86_400_000L, corteRecibido)
+        assertEquals(ahoraMs - 864_000_000L, corteRecibido)
     }
 
     @Test
-    fun corteDe24HorasRespetaLimiteExactoConRelojInyectado() = runTest {
+    fun corteDe10DiasRespetaLimiteExactoConRelojInyectado() = runTest {
         val baseAhoraMs = 1_750_000_000_000L
         val corteEnLimite = LimpiadorPagosLocales.calcularCorteMs(baseAhoraMs)
         val registros = mutableMapOf(

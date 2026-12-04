@@ -33,9 +33,23 @@ class PagosAdapter : ListAdapter<PagoEntity, PagosAdapter.PagoViewHolder>(DiffCa
         private val fechaText: TextView = itemView.findViewById(R.id.tv_item_fecha)
         private val estadoText: TextView = itemView.findViewById(R.id.tv_item_estado)
         private val seqText: TextView = itemView.findViewById(R.id.tv_item_seq)
+        private val warningText: TextView = itemView.findViewById(R.id.tv_item_warning)
+        private val textoCrudoText: TextView = itemView.findViewById(R.id.tv_item_texto_crudo)
 
         fun bind(pago: PagoEntity) {
             val context = itemView.context
+            val sinEsquema = pago.esquema == PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA
+            if (sinEsquema) {
+                itemView.setBackgroundColor(context.getColor(R.color.pago_warning_fondo))
+                warningText.visibility = View.VISIBLE
+                textoCrudoText.text = pago.textoCrudo
+                textoCrudoText.visibility = View.VISIBLE
+            } else {
+                itemView.setBackgroundColor(context.getColor(R.color.pago_item_fondo_normal))
+                warningText.visibility = View.GONE
+                textoCrudoText.visibility = View.GONE
+            }
+
             remitenteText.text = pago.remitente?.takeIf { it.isNotBlank() }
                 ?: context.getString(R.string.payment_sender_unknown)
             montoText.text = FormateadorEventoPago.formatearMontoSoles(pago.monto)
