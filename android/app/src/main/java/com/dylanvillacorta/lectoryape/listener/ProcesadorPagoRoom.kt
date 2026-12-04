@@ -34,14 +34,13 @@ internal class ProcesadorPagoRoom(
     private val reconocedor: ReconocedorNotificaciones = ReconocedorNotificaciones(),
     private val encoladorProvider: () -> EncoladorPublicacion = { EncoladorPublicacion {} },
     private val relojMs: () -> Long = { System.currentTimeMillis() },
-    private val allowShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS
+    private val allowShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
+    private val logInfo: (String, String) -> Unit = { tag, msg -> Log.i(tag, msg) }
 ) : ProcesadorNotificacion {
 
     override fun procesar(sbn: StatusBarNotification): ResultadoProcesamiento {
         return try {
             val record = NotificationRecordExtractor.toLogRecord(sbn)
-            NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
-                .forEach { line -> Log.i(LOG_TAG, line) }
 
             val notifKey = sbn.key
             if (notifKey.isNullOrBlank()) {
@@ -71,12 +70,15 @@ internal class ProcesadorPagoRoom(
                 CategoriaReconocimiento.RESUMEN_DE_GRUPO,
                 CategoriaReconocimiento.VACIA,
                 CategoriaReconocimiento.OTRO_PAQUETE -> {
-                    Log.i(LOG_TAG, "OMITIDA_ROOM categoria=${reconocimiento.categoria.name} key=$notifKey")
+                    logInfo(LOG_TAG, "OMITIDA_ROOM categoria=${reconocimiento.categoria.name} key=$notifKey")
                     return ResultadoProcesamiento.FALLIDO
                 }
                 CategoriaReconocimiento.RECONOCIDA,
                 CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA -> Unit
             }
+
+            NotificationLogFormatter.formatFullNotification(record, event = "POSTED")
+                .forEach { line -> logInfo(LOG_TAG, line) }
 
             val deviceId = configuracionProvider().obtenerDeviceId()
             val clave = IdempotenciaPagos.calcularClave(

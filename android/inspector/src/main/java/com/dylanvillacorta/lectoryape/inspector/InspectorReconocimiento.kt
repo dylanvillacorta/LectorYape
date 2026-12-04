@@ -135,7 +135,7 @@ object InspectorReconocimiento {
             val categoria = catNombre?.let { nombre ->
                 CategoriaInspector.entries.firstOrNull { it.name == nombre }
             }
-            if (categoria != null && (categoria != CategoriaInspector.PAQUETE_SIN_ESQUEMA || versionGuardada == versionActual)) {
+            if (categoria != null && versionGuardada == versionActual) {
                 return RegistroReconocimiento(
                     categoria = categoria,
                     esquemaId = optNullableString(recObj, "esquema_id"),

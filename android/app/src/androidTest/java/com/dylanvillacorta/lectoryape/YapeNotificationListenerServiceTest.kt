@@ -998,6 +998,56 @@ class YapeNotificationListenerServiceTest {
         }
     }
 
+    @Test
+    fun procesadorEnModoReleaseNoRegistraTituloNiTextoDeNoEsPagoEnLogcat() {
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+        db.clearAllTables()
+
+        val logs = mutableListOf<String>()
+        val encoladas = mutableListOf<String>()
+        val procesadorRelease = ProcesadorPagoRoom(
+            daoProvider = { dao },
+            configuracionProvider = { ConfiguracionLocal(targetContext) },
+            encoladorProvider = { EncoladorPublicacion { clave -> encoladas.add(clave) } },
+            allowShell = false,
+            logInfo = { _, msg -> logs.add(msg) }
+        )
+
+        val tituloPromo = "Tu Claro se yapea"
+        val textoPromo = "Gana hasta S/ 3,000 con la ruleta secreta"
+        val notif = Notification.Builder(targetContext, "test-promo")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(tituloPromo)
+            .setContentText(textoPromo)
+            .setStyle(Notification.BigTextStyle().bigText(textoPromo))
+            .build()
+        @Suppress("DEPRECATION")
+        val sbn = StatusBarNotification(
+            "com.bcp.innovacxion.yapeapp",
+            "com.bcp.innovacxion.yapeapp",
+            7701,
+            null,
+            android.os.Process.myUid(),
+            0,
+            0,
+            notif,
+            android.os.Process.myUserHandle(),
+            System.currentTimeMillis()
+        )
+
+        val resultado = procesadorRelease.procesar(sbn)
+        assertEquals(ResultadoProcesamiento.FALLIDO, resultado)
+        assertEquals(0, runBlocking { dao.obtenerPorEstadoOrdenado() }.size)
+        assertTrue(encoladas.isEmpty())
+        assertEquals(1, logs.size)
+        assertTrue(logs.single().contains("NO_ES_PAGO"))
+        assertFalse("Logcat NO_ES_PAGO no debe incluir titulo", logs.single().contains(tituloPromo))
+        assertFalse("Logcat NO_ES_PAGO no debe incluir texto", logs.single().contains(textoPromo))
+        db.clearAllTables()
+    }
+
     private fun notificacionShellActiva(uiAutomation: android.app.UiAutomation, tag: String): Boolean {
         val dump = runShellCommand(uiAutomation, "dumpsys notification --noredact")
         return dump.lineSequence().any { line ->

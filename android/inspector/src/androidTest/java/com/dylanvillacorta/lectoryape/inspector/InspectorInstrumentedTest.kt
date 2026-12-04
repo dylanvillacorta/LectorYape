@@ -24,6 +24,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas
+import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
+import com.dylanvillacorta.lectoryape.esquemas.Reconocimiento
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -345,10 +347,14 @@ class InspectorInstrumentedTest {
 
         val lines = listOf(
             // 1. Pago de otra billetera guardado en 0.2.0 como PAQUETE_SIN_ESQUEMA -> debe re-evaluarse como RECONOCIDA
-            """{"evento":"POSTED","capturado_en_iso":"2026-12-01T10:00:00-05:00","post_time_ms":1000,"key":"0|yape|10","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5","android.bigText":"Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 19.5"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}""",
+            """{"evento":"POSTED","capturado_en_iso":"2026-12-01T10:00:00-05:00","post_time_ms":1000,"key":"0|yape|10","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 15","android.bigText":"Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 15"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}""",
             // 2. Promocion guardada en 0.2.0 como PAQUETE_SIN_ESQUEMA -> debe re-evaluarse como NO_ES_PAGO (en ignoradas)
             """{"evento":"POSTED","capturado_en_iso":"2026-12-01T10:01:00-05:00","post_time_ms":2000,"key":"0|yape|11","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Tu Claro se yapea","android.text":"Gana hasta S/ 3,000 con la ruleta"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.2.0"}}""",
-            // 3. Registro guardado en version actual (0.3.0) como PAQUETE_SIN_ESQUEMA -> se respeta sin re-evaluar
+            // 3. REMOVED de la promocion con extras vacios -> hereda NO_ES_PAGO de su POSTED y no duplica contador
+            """{"evento":"REMOVED","capturado_en_iso":"2026-12-01T10:01:05-05:00","post_time_ms":2000,"key":"0|yape|11","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{}}}""",
+            // 4. Registro guardado sin campo version -> debe re-evaluarse como RECONOCIDA
+            """{"evento":"POSTED","capturado_en_iso":"2026-12-01T10:01:30-05:00","post_time_ms":2500,"key":"0|yape|11b","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Yape! LUIS PEREZ te envió un pago por S/ 7"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA"}}""",
+            // 5. Registro guardado en version actual (0.3.0) como PAQUETE_SIN_ESQUEMA -> se respeta sin re-evaluar
             """{"evento":"POSTED","capturado_en_iso":"2026-12-03T10:02:00-05:00","post_time_ms":3000,"key":"0|yape|12","package_name":"com.bcp.innovacxion.yapeapp","app_name":"Yape","notification":{"is_group_summary":false,"extras":{"android.title":"Confirmación de Pago","android.text":"Formato desconocido"}},"reconocimiento":{"categoria":"PAQUETE_SIN_ESQUEMA","version":"0.3.0"}}""",
         )
         val originalContent = lines.joinToString("\n") + "\n"
@@ -361,18 +367,23 @@ class InspectorInstrumentedTest {
             permitirShell = false,
             versionActual = "0.3.0",
         )
-        assertEquals(3, page.totalCount)
-        assertEquals(1, page.contadoresYape.reconocidas)
+        assertEquals(5, page.totalCount)
+        assertEquals(2, page.contadoresYape.reconocidas)
         assertEquals(1, page.contadoresYape.sinEsquema)
         assertEquals(1, page.contadoresYape.ignoradas)
 
         // Newest first
         assertEquals(CategoriaInspector.PAQUETE_SIN_ESQUEMA, page.summariesNewestFirst[0].reconocimiento.categoria)
-        assertEquals(CategoriaInspector.NO_ES_PAGO, page.summariesNewestFirst[1].reconocimiento.categoria)
-        assertEquals(CategoriaInspector.RECONOCIDA, page.summariesNewestFirst[2].reconocimiento.categoria)
-        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", page.summariesNewestFirst[2].reconocimiento.esquemaId)
-        assertEquals("MARTA SOFIA RIOS CALLE", page.summariesNewestFirst[2].reconocimiento.remitente)
-        assertEquals("19.50", page.summariesNewestFirst[2].reconocimiento.monto)
+        assertEquals(CategoriaInspector.RECONOCIDA, page.summariesNewestFirst[1].reconocimiento.categoria)
+        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", page.summariesNewestFirst[1].reconocimiento.esquemaId)
+        assertEquals("7.00", page.summariesNewestFirst[1].reconocimiento.monto)
+        assertEquals(CaptureEvent.REMOVED.name, page.summariesNewestFirst[2].evento)
+        assertEquals(CategoriaInspector.NO_ES_PAGO, page.summariesNewestFirst[2].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.NO_ES_PAGO, page.summariesNewestFirst[3].reconocimiento.categoria)
+        assertEquals(CategoriaInspector.RECONOCIDA, page.summariesNewestFirst[4].reconocimiento.categoria)
+        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", page.summariesNewestFirst[4].reconocimiento.esquemaId)
+        assertEquals("MARTA SOFIA RIOS CALLE", page.summariesNewestFirst[4].reconocimiento.remitente)
+        assertEquals("15.00", page.summariesNewestFirst[4].reconocimiento.monto)
 
         // Solo sin esquema excluye NO_ES_PAGO y RECONOCIDA
         val soloSinEsquema = store.readRecentSummariesPage(
@@ -387,6 +398,73 @@ class InspectorInstrumentedTest {
         // Archivo intacto
         assertEquals(originalContent, testFile.readText())
         testFile.delete()
+    }
+
+    @Test
+    fun desdeJson_reevaluaCuandoVersionFaltaOEsDistintaALaActual() {
+        var evaluaciones = 0
+        val evaluadorEspia: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
+            { _, _, _, _, _ ->
+                evaluaciones++
+                Reconocimiento(
+                    categoria = CategoriaReconocimiento.RECONOCIDA,
+                    esquemaId = "YAPE_PAGO_OTRA_BILLETERA_V1",
+                    remitente = "MARTA SOFIA RIOS CALLE",
+                    monto = "15.00",
+                    textoCrudo = "Confirmación de Pago\nYape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 15",
+                )
+            }
+
+        val baseNotif = JSONObject()
+            .put("is_group_summary", false)
+            .put(
+                "extras",
+                JSONObject()
+                    .put("android.title", "Confirmación de Pago")
+                    .put("android.text", "Yape! MARTA SOFIA RIOS CALLE te envió un pago por S/ 15"),
+            )
+
+        // 1. Version distinta de la actual (0.2.0 vs 0.3.0) -> re-evalua incluso si no era PAQUETE_SIN_ESQUEMA
+        val objOtraVersion = JSONObject()
+            .put("package_name", CatalogoEsquemas.PAQUETE_YAPE)
+            .put("notification", baseNotif)
+            .put("reconocimiento", JSONObject().put("categoria", "NO_ES_PAGO").put("version", "0.2.0"))
+        val resOtraVersion = InspectorReconocimiento.desdeJson(
+            obj = objOtraVersion,
+            permitirShell = false,
+            evaluador = evaluadorEspia,
+            versionActual = "0.3.0",
+        )
+        assertEquals(1, evaluaciones)
+        assertEquals(CategoriaInspector.RECONOCIDA, resOtraVersion.categoria)
+
+        // 2. Version faltante -> re-evalua
+        val objSinVersion = JSONObject()
+            .put("package_name", CatalogoEsquemas.PAQUETE_YAPE)
+            .put("notification", baseNotif)
+            .put("reconocimiento", JSONObject().put("categoria", "PAQUETE_SIN_ESQUEMA"))
+        val resSinVersion = InspectorReconocimiento.desdeJson(
+            obj = objSinVersion,
+            permitirShell = false,
+            evaluador = evaluadorEspia,
+            versionActual = "0.3.0",
+        )
+        assertEquals(2, evaluaciones)
+        assertEquals(CategoriaInspector.RECONOCIDA, resSinVersion.categoria)
+
+        // 3. Version igual a la actual (0.3.0) -> conserva el guardado sin re-evaluar
+        val objVersionActual = JSONObject()
+            .put("package_name", CatalogoEsquemas.PAQUETE_YAPE)
+            .put("notification", baseNotif)
+            .put("reconocimiento", JSONObject().put("categoria", "PAQUETE_SIN_ESQUEMA").put("version", "0.3.0"))
+        val resVersionActual = InspectorReconocimiento.desdeJson(
+            obj = objVersionActual,
+            permitirShell = false,
+            evaluador = evaluadorEspia,
+            versionActual = "0.3.0",
+        )
+        assertEquals(2, evaluaciones)
+        assertEquals(CategoriaInspector.PAQUETE_SIN_ESQUEMA, resVersionActual.categoria)
     }
 
     @Test

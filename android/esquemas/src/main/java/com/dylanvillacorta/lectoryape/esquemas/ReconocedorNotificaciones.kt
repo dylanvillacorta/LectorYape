@@ -72,8 +72,8 @@ class ReconocedorNotificaciones(
 
         for (esquema in esquemas) {
             if (esquema.paquete != paquete) continue
-            if (esquema.patronTitulo != null) {
-                if (tituloNormalizado == null || !esquema.patronTitulo.containsMatchIn(tituloNormalizado)) {
+            if (esquema.patronTitulo != null && tituloNormalizado != null) {
+                if (!esquema.patronTitulo.containsMatchIn(tituloNormalizado)) {
                     continue
                 }
             }
@@ -128,8 +128,9 @@ class ReconocedorNotificaciones(
             }
         }
 
-        val tituloEsDePago = esquemas.any { it.patronTitulo == null } ||
-            (tituloNormalizado != null && esquemas.any { it.patronTitulo?.containsMatchIn(tituloNormalizado) == true })
+        val tituloEsDePago = tituloNormalizado == null ||
+            esquemas.any { it.patronTitulo == null } ||
+            esquemas.any { it.patronTitulo?.containsMatchIn(tituloNormalizado) == true }
 
         val categoriaNoReconocida = if (tituloEsDePago) {
             CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA

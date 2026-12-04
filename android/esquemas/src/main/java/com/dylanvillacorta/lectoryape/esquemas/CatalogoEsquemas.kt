@@ -8,7 +8,7 @@ object CatalogoEsquemas {
 
     const val PAQUETE_YAPE = "com.bcp.innovacxion.yapeapp"
 
-    private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M}\\p{N} .,'\\u2019&*-]{0,80}?)"
+    private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M}\\p{N} .,'\\u2019&*/-]{0,80}?)"
     private const val GRUPO_MONTO = "(?<monto>(?:\\d{1,3}(?:,\\d{3})+|\\d{1,15})(?:\\.\\d{1,2})?)(?!\\.\\d)(?![\\d,])"
     private const val MONEDA_SOLES = "[Ss]/\\.?\\s*"
     private const val GRUPO_CODIGO = "(?<codigo>\\d{3})(?!\\d)"
@@ -32,8 +32,7 @@ object CatalogoEsquemas {
         paquete = PAQUETE_YAPE,
         patronTitulo = Regex("^Confirmaci[oó]n de Pago$", RegexOption.IGNORE_CASE),
         patronTexto = Regex(
-            "^Yape!\\s+$GRUPO_REMITENTE\\s+te\\s+envi[oó]\\s+un\\s+pago\\s+por\\s+$MONEDA_SOLES$GRUPO_MONTO$",
-            RegexOption.IGNORE_CASE
+            "^Yape!\\s+$GRUPO_REMITENTE\\s+(?i:te\\s+envi[oó]\\s+un\\s+pago\\s+por\\s+)$MONEDA_SOLES$GRUPO_MONTO$"
         ),
         validadoEl = "2026-12-03"
     )

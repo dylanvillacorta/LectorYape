@@ -33,6 +33,19 @@ set -euo pipefail
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL="*"
 
+# Evita que proxies del entorno intercepten el servidor local (127.0.0.1 / localhost).
+for _p in 127.0.0.1 localhost; do
+  case ",${no_proxy:-}," in
+    *",${_p},"*) ;;
+    *) no_proxy="${no_proxy:+${no_proxy},}${_p}" ;;
+  esac
+  case ",${NO_PROXY:-}," in
+    *",${_p},"*) ;;
+    *) NO_PROXY="${NO_PROXY:+${NO_PROXY},}${_p}" ;;
+  esac
+done
+export no_proxy NO_PROXY
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="${ROOT_DIR}/deploy/compose.dev.yml"
 AVD_NAME="lectoryape-api33"
@@ -676,8 +689,10 @@ TOKEN_APP="$(leer_token_compose TOKEN_APP)" || die "No se pudo leer TOKEN_APP de
 TOKEN_LECTURA="$(leer_token_compose TOKEN_LECTURA)" || die "No se pudo leer TOKEN_LECTURA de ${COMPOSE_FILE}"
 
 SERVER_STARTED=1
+SERVER_NO_BUILD=0
 if ! bash "${ROOT_DIR}/scripts/run-compose-dev.sh" up; then
-  log "run-compose-dev.sh up fallo; intentando levantar con imagenes locales (--no-build)..."
+  SERVER_NO_BUILD=1
+  log "ADVERTENCIA: run-compose-dev.sh up fallo; usando respaldo con imagen local (--no-build), sin reconstruir." >&2
   "${DOCKER_BIN}" compose -f "${COMPOSE_FILE_DOCKER}" up -d --no-build --wait
 fi
 
@@ -692,7 +707,12 @@ curl -fsS "${SERVER_HOST_URL}/health" >/dev/null || die "GET /health no respondi
 "${DOCKER_BIN}" compose -f "${COMPOSE_FILE_DOCKER}" exec -T postgres \
   psql -U lectoryape -d lectoryape -c "TRUNCATE TABLE pagos, dispositivos; UPDATE pagos_secuencia SET ultimo = 0 WHERE id = 1;" >/dev/null
 verificar_pagos_servidor 0 >/dev/null
-marcar_paso_ok RES_SERVER
+if [[ "${SERVER_NO_BUILD}" -eq 1 ]]; then
+  RES_SERVER="OK (imagen local, sin reconstruir)"
+  CURRENT_STEP_VAR=""
+else
+  marcar_paso_ok RES_SERVER
+fi
 
 # 3. Compilar e instalar APK debug, permisos, config y foreground service
 log "=== Paso 3: Build debug, permisos y configuracion ==="
