@@ -9,7 +9,7 @@ import kotlinx.coroutines.CancellationException
 
 /**
  * Worker periodico diario de WorkManager que elimina de Room los pagos publicados
- * hace mas de 24 horas, conservando siempre los pagos pendientes.
+ * hace mas de 10 dias, conservando siempre los pagos pendientes.
  */
 class LimpiezaPagosWorker(
     appContext: Context,

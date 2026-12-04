@@ -59,6 +59,12 @@ data class PagoEntity(
     @ColumnInfo(name = "monto")
     val monto: String?,
 
+    @ColumnInfo(name = "codigo")
+    val codigo: String? = null,
+
+    @ColumnInfo(name = "esquema", defaultValue = "'$ESQUEMA_PAQUETE_SIN_ESQUEMA'")
+    val esquema: String = ESQUEMA_PAQUETE_SIN_ESQUEMA,
+
     @ColumnInfo(name = "texto_crudo")
     val textoCrudo: String,
 
@@ -77,5 +83,6 @@ data class PagoEntity(
     companion object {
         const val ESTADO_PENDIENTE = "pendiente"
         const val ESTADO_PUBLICADO = "publicado"
+        const val ESQUEMA_PAQUETE_SIN_ESQUEMA = "PAQUETE_SIN_ESQUEMA"
     }
 }

@@ -513,6 +513,11 @@ class YapeNotificationListenerServiceTest {
             val pago = pendientes.first()
             assertEquals("Marta Rio*", pago.remitente)
             assertEquals("0.10", pago.monto)
+            assertEquals("264", pago.codigo)
+            assertEquals(
+                com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas.YAPE_PAGO_CON_CODIGO_V1.id,
+                pago.esquema
+            )
             assertEquals("Confirmación de Pago\n$textoReal", pago.textoCrudo)
             assertFalse(
                 "El resumen de grupo no debe llegar al procesador",
@@ -572,6 +577,8 @@ class YapeNotificationListenerServiceTest {
             val sinEsquema = todos.first { it.textoCrudo.contains(textoSinEsquema) }
             assertEquals(null, sinEsquema.remitente)
             assertEquals(null, sinEsquema.monto)
+            assertEquals(null, sinEsquema.codigo)
+            assertEquals(PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA, sinEsquema.esquema)
             assertEquals("Confirmación de Pago\n$textoSinEsquema", sinEsquema.textoCrudo)
         } finally {
             YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
@@ -981,6 +988,11 @@ class YapeNotificationListenerServiceTest {
             val pago = guardados.first()
             assertEquals("MARTA SOFIA RIOS CALLE", pago.remitente)
             assertEquals("19.50", pago.monto)
+            assertEquals(null, pago.codigo)
+            assertEquals(
+                com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas.YAPE_PAGO_OTRA_BILLETERA_V1.id,
+                pago.esquema
+            )
             assertEquals("Confirmación de Pago\n$textoOtraBilletera", pago.textoCrudo)
             assertEquals(EstadoPago.PENDIENTE, pago.estado)
             assertEquals(listOf(pago.clave), clavesEncoladas.toList())
@@ -1045,6 +1057,99 @@ class YapeNotificationListenerServiceTest {
         assertTrue(logs.single().contains("NO_ES_PAGO"))
         assertFalse("Logcat NO_ES_PAGO no debe incluir titulo", logs.single().contains(tituloPromo))
         assertFalse("Logcat NO_ES_PAGO no debe incluir texto", logs.single().contains(textoPromo))
+        db.clearAllTables()
+    }
+
+    @Test
+    fun procesadorGuardaIdsExactosDeCatalogoYDejaCodigoNuloEnOtraBilleteraYSinEsquema() {
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+        db.clearAllTables()
+
+        val procesador = ProcesadorPagoRoom(
+            daoProvider = { dao },
+            configuracionProvider = { ConfiguracionLocal(targetContext) },
+            encoladorProvider = { EncoladorPublicacion { } },
+            allowShell = false,
+            logInfo = { _, _ -> }
+        )
+
+        fun sbn(id: Int, postTime: Long, titulo: String, texto: String): StatusBarNotification {
+            val notif = Notification.Builder(targetContext, "test-esquemas")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle(titulo)
+                .setContentText(texto)
+                .setStyle(Notification.BigTextStyle().bigText(texto))
+                .build()
+            @Suppress("DEPRECATION")
+            return StatusBarNotification(
+                "com.bcp.innovacxion.yapeapp",
+                "com.bcp.innovacxion.yapeapp",
+                id,
+                null,
+                android.os.Process.myUid(),
+                0,
+                0,
+                notif,
+                android.os.Process.myUserHandle(),
+                postTime
+            )
+        }
+
+        assertEquals(
+            ResultadoProcesamiento.CONFIRMADO,
+            procesador.procesar(
+                sbn(
+                    id = 101,
+                    postTime = 1_795_757_100_000L,
+                    titulo = "Confirmación de Pago",
+                    texto = "Marta Rio* te envió un pago por S/ 10.5. El cód. de seguridad es: 264"
+                )
+            )
+        )
+        assertEquals(
+            ResultadoProcesamiento.CONFIRMADO,
+            procesador.procesar(
+                sbn(
+                    id = 102,
+                    postTime = 1_795_757_200_000L,
+                    titulo = "Confirmación de Pago",
+                    texto = "Yape! COMERCIO 482 SAC te envió un pago por S/ 19.5"
+                )
+            )
+        )
+        assertEquals(
+            ResultadoProcesamiento.CONFIRMADO,
+            procesador.procesar(
+                sbn(
+                    id = 103,
+                    postTime = 1_795_757_300_000L,
+                    titulo = "Confirmación de Pago",
+                    texto = "Nuevo formato con codigo 999 por S/ 50.00"
+                )
+            )
+        )
+
+        val guardados = runBlocking { dao.obtenerPorEstadoOrdenado() }
+        assertEquals(3, guardados.size)
+
+        assertEquals(
+            com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas.YAPE_PAGO_CON_CODIGO_V1.id,
+            guardados[0].esquema
+        )
+        assertEquals("264", guardados[0].codigo)
+
+        assertEquals(
+            com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas.YAPE_PAGO_OTRA_BILLETERA_V1.id,
+            guardados[1].esquema
+        )
+        assertEquals("COMERCIO 482 SAC", guardados[1].remitente)
+        assertEquals(null, guardados[1].codigo)
+
+        assertEquals(PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA, guardados[2].esquema)
+        assertEquals(null, guardados[2].codigo)
+
         db.clearAllTables()
     }
 
