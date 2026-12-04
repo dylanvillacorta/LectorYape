@@ -96,4 +96,20 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
   `0.3.0` con re-evaluación en memoria de `PAQUETE_SIN_ESQUEMA` de versiones anteriores, `scripts/simular-pago.sh`,
   `scripts/emulator-check.sh` y `docs/ARQUITECTURA.md`. Dep.: B19.
 
-Al completar B16: preparar `release/v0.1.0` (AGENTS.md §3 y §8) y presentar la Puerta de producción (G1).
+## Ajustes previos al release
+
+- [ ] **B21 — Contrato y servidor.** D1 (clave SHA-512 de 128 hex y validación en `POST /v1/pagos`, comparación de tokens
+  con SHA-512 + `crypto/subtle`), D3 (lado servidor: `codigo` y `esquema` en `POST /v1/pagos`, `GET /v1/pagos` y tabla
+  `pagos`), D5 (cabecera `Cache-Control: no-store` en todas las respuestas); contrato OpenAPI, migración goose generada
+  con Atlas, pruebas de API y de integración. Dep.: B20. Par.: B22.
+- [ ] **B22 — Guía de permisos y avisos en la app.** D7 (comprobación al abrir y en cada `onResume`, avisos arriba en
+  Configuración con botones «Ver guía» y «Abrir ajustes», manual corto para Android 13 y notificación fija del servicio
+  en primer plano con «Falta activar …»). Dep.: B20. Par.: B21.
+- [ ] **B23 — App: SHA-512, HTTPS estricto, Room v2, visor naranja y limpieza a 10 días.** D1 (clave SHA-512 en
+  `IdempotenciaPagos`), D2 (`network_security_config` en release y debug), D3 (Room v2, migración 1 a 2 con
+  `MigrationTestHelper` y envío de `codigo` y `esquema` según el contrato), D4 (resaltado naranja «Warning no manejado»
+  y texto crudo en visor para `PAQUETE_SIN_ESQUEMA`), D6 (limpieza local a los 10 días). Dep.: B21 y B22 (comparten
+  `ui`, recursos y `AndroidManifest`).
+
+Al completar B23, actualizar `release/v0.1.0` (PR #1) desde `develop` según `AGENTS.md` secciones 3 y 8 y presentar la
+Puerta de producción (G1).
