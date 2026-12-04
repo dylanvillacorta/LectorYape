@@ -28,7 +28,8 @@ Teléfono (Android 13)                     Servidor (Docker)                    
                                                       Postgres externo
 ```
 
-- **nginx** termina TLS y es lo único expuesto a Internet. El servidor escucha HTTP solo en la red interna.
+- **nginx** termina TLS, solo expone el puerto 443, redirige 80 a 443 y envía `Strict-Transport-Security`. Es lo único
+  expuesto a Internet; el servidor Go sigue escuchando HTTP solo en la red interna.
 - **Postgres** es externo; el servidor lo recibe por `DATABASE_URL`.
 
 ## 3. App Android
@@ -89,19 +90,23 @@ mismo flujo (incluyendo el filtro de resúmenes de grupo); la clave evita duplic
 - La `key` de Android **no** es única en el tiempo: la app que publica elige el ID y puede reutilizarlo.
 - El hash del texto **no** sirve: pagos iguales (mismo nombre y monto) generan el mismo texto.
 - `postTime` es un timestamp en milisegundos desde 1970.
-- **Clave:** `SHA-256(device_id + "|" + key + "|" + postTime)` en hexadecimal. Se genera una sola vez al guardar y
-  nunca cambia. Es el identificador del yape de punta a punta: teléfono, servidor y sistema de ventas.
+- **Clave:** `SHA-512(device_id + "|" + key + "|" + postTime)` en hexadecimal minúsculas (128 caracteres). Se genera
+  una sola vez al guardar y nunca cambia. Es el identificador del yape de punta a punta: teléfono, servidor y sistema
+  de ventas.
 - `device_id`: UUID aleatorio generado en el primer arranque y guardado en la configuración. No se regenera.
 - Las fechas se muestran convertidas a la zona `America/Lima`; se transmiten en ISO 8601 con zona.
 
 ### 3.5 Persistencia local (Room)
 
-Tabla `pagos`: `clave` (PRIMARY KEY), `notif_key`, `post_time`, `remitente`, `monto` (texto decimal, p. ej. `"25.00"`),
-`texto_crudo`, `estado` (`pendiente` | `publicado`), `guardado_en`, `publicado_en`, `seq_servidor`.
+Tabla `pagos` (Room versión 2): `clave` (PRIMARY KEY), `notif_key`, `post_time`, `remitente`, `monto` (texto decimal,
+p. ej. `"25.00"`), `codigo` (texto, nulo si el esquema no lo trae), `esquema` (texto no nulo:
+`YAPE_PAGO_CON_CODIGO_V1`, `YAPE_PAGO_OTRA_BILLETERA_V1` o `PAQUETE_SIN_ESQUEMA`), `texto_crudo`, `estado` (`pendiente` |
+`publicado`), `guardado_en`, `publicado_en`, `seq_servidor`.
 
-- El esquema se exporta a `android/app/schemas/`. Cada cambio lleva migración y prueba con `MigrationTestHelper`.
+- El esquema se exporta a `android/app/schemas/`. Cada cambio lleva migración y prueba con `MigrationTestHelper`; la
+  migración de versión 1 a 2 asigna `PAQUETE_SIN_ESQUEMA` a las filas existentes y se verifica con `MigrationTestHelper`.
   Prohibido `fallbackToDestructiveMigration`.
-- **Limpieza local:** WorkManager periódico diario que borra los `publicado` con más de 1 día. Los `pendiente` nunca se
+- **Limpieza local:** WorkManager periódico diario que borra los `publicado` con más de 10 días. Los `pendiente` nunca se
   borran.
 
 ### 3.6 Publicador
@@ -132,11 +137,25 @@ Tabla `pagos`: `clave` (PRIMARY KEY), `notif_key`, `post_time`, `remitente`, `mo
 
 Dos pantallas con Views XML, sin AppCompat ni Material:
 
-- **Configuración:** URL del servidor (debe empezar por `https://` en release), token de la app, botón «Probar
-  conexión» (`GET /health` y un latido), estado del permiso de notificaciones y de la exención de batería con accesos a
-  los ajustes del sistema.
+- **Configuración:** URL del servidor (debe empezar por `https://` en release; `network_security_config` fija
+  `cleartextTrafficPermitted="false"` para todo el tráfico en release, y en debug solo permite `http://` hacia
+  `10.0.2.2` y `localhost` para el emulador), token de la app, botón «Probar conexión» (`GET /health` y un latido),
+  estado del permiso de notificaciones y de la exención de batería con accesos a los ajustes del sistema.
 - **Visor de eventos:** lista (`RecyclerView`) de los pagos guardados, más recientes primero, con fecha en
-  `America/Lima`, remitente, monto y estado; se actualiza sola desde Room.
+  `America/Lima`, remitente, monto y estado; se actualiza sola desde Room. Los pagos con esquema
+  `PAQUETE_SIN_ESQUEMA` se resaltan en naranja con la etiqueta «Warning no manejado» y muestran el texto crudo.
+
+#### Guía de permisos y avisos
+
+- Al abrirse la app y en cada `onResume`, comprueba: acceso a notificaciones (incluido el paso de Android 13 «Permitir
+  ajustes restringidos» en Información de la app, necesario para APK instalados a mano), permiso `POST_NOTIFICATIONS`,
+  exención de optimización de batería, listener conectado y servicio en primer plano activo, y configuración de servidor
+  completa (URL y token).
+- En la pantalla de Configuración muestra arriba una lista de avisos con lo que falta; cada aviso tiene un botón «Ver
+  guía» que abre un manual corto con los pasos para Android 13 y un botón «Abrir ajustes» que lleva a la pantalla del
+  sistema correspondiente.
+- La notificación fija del servicio en primer plano cambia su texto a «Falta activar …» seguido de lo que falta y, al
+  tocarla, abre la pantalla de Configuración.
 
 El token se guarda cifrado con una clave AES-GCM del Android Keystore (framework, sin dependencias).
 
@@ -167,8 +186,9 @@ server/
 
 ### 4.2 Autenticación
 
-Dos tokens estáticos, distintos, de al menos 32 bytes aleatorios, recibidos por variables de entorno y comparados en
-tiempo constante (`crypto/subtle`). Nunca se registran en logs.
+Dos tokens estáticos, distintos, de al menos 32 bytes aleatorios, recibidos por variables de entorno y comparados
+calculando `SHA-512` de ambos y comparando los resúmenes en tiempo constante (`crypto/subtle`). Nunca se registran en
+logs.
 
 | Token | Variable | Lo usa | Permite |
 | :--- | :--- | :--- | :--- |
@@ -187,9 +207,16 @@ Un token de un tipo en un endpoint del otro responde `403`. Sin token o token in
 | `GET /v1/pagos?desde=<seq>&limite=<n>` | lectura | `200 {"pagos":[...],"siguiente":N,"hay_mas":bool}`; `400`, `401`, `403` |
 | `GET /v1/estado` | lectura | `200` (4.6); `401`, `403` |
 
-Cuerpo de `POST /v1/pagos`: `clave` (64 hex), `device_id` (UUID), `notif_key`, `post_time` (ms), `pagado_en`
+Todas las respuestas del servidor (incluidas `/health` y los errores RFC 7807) llevan la cabecera
+`Cache-Control: no-store`.
+
+Cuerpo de `POST /v1/pagos`: `clave` (128 hex), `device_id` (UUID), `notif_key`, `post_time` (ms), `pagado_en`
 (ISO 8601), `remitente` (opcional), `monto` (decimal en texto con 2 decimales, opcional, mayor que 0 si viene),
-`texto_crudo`. Si la clave ya existe, responde `200` con el `seq` existente y no modifica nada.
+`codigo` (opcional, exactamente 3 dígitos), `esquema` (obligatorio, enum `YAPE_PAGO_CON_CODIGO_V1` |
+`YAPE_PAGO_OTRA_BILLETERA_V1` | `PAQUETE_SIN_ESQUEMA`), `texto_crudo`. El servidor valida el patrón de 128 hex y
+recalcula la clave a partir de `device_id`, `notif_key` y `post_time` del cuerpo; si no coincide responde `400`. Si la
+clave ya existe, responde `200` con el `seq` existente sin insertar otra fila ni modificar nada. `GET /v1/pagos`
+devuelve también `codigo` y `esquema`.
 
 Parámetros de `GET /v1/pagos`: `desde` entero ≥ 0 (por defecto 0), `limite` entero 1–100 (por defecto 100).
 
@@ -210,6 +237,8 @@ CREATE TABLE pagos (
   post_time       BIGINT        NOT NULL,
   remitente       TEXT,
   monto           NUMERIC(12,2),
+  codigo          TEXT,
+  esquema         TEXT          NOT NULL DEFAULT 'PAQUETE_SIN_ESQUEMA',
   pagado_en       TIMESTAMPTZ   NOT NULL,
   recibido_en     TIMESTAMPTZ   NOT NULL DEFAULT now(),
   texto_crudo     TEXT          NOT NULL
@@ -284,7 +313,8 @@ devuelto (o `desde` si la página está vacía) y `hay_mas` indica si existe alg
 ```
 
 `en_linea` es `true` si el último latido tiene menos de `UMBRAL_EN_LINEA` (por defecto 15 minutos, es decir, tres
-latidos perdidos).
+latidos perdidos). El consumidor vigila al lector consultando `GET /v1/estado` por HTTP; un webhook o socket futuro se
+podrá agregar en el servidor sin cambiar la app.
 
 ### 4.7 Configuración
 
@@ -311,11 +341,15 @@ por lo que hay después.
 3. Si `hay_mas` es `true`, pedir la siguiente página enseguida; si no, esperar al siguiente ciclo.
 4. Si se cae antes del `COMMIT`, el cursor no avanzó: vuelve a pedir la misma página y el índice único descarta lo que
    ya tenía. Nunca hay dos registros del mismo yape y nunca se reprocesa más de una página.
-5. `GET /v1/estado` indica si el lector está en línea y si el consumidor va al día (`ultimo_seq` frente a su cursor).
+5. El consumidor vigila al lector consultando `GET /v1/estado` por HTTP para saber si está en línea y si va al día
+   (`ultimo_seq` frente a su cursor). Un webhook o socket futuro se podrá agregar en el servidor sin cambiar la app.
 
 ## 6. Seguridad
 
-- Solo HTTPS hacia fuera (TLS en nginx); la build de release rechaza URLs `http://`.
+- Solo HTTPS hacia fuera: nginx solo expone el puerto 443, redirige 80 a 443 y envía `Strict-Transport-Security`;
+  el servidor Go sigue escuchando HTTP solo en la red interna. En Android, la build de release usa
+  `network_security_config` con `cleartextTrafficPermitted="false"` para todo el tráfico además de validar URLs
+  `https://`; la build de debug solo permite `http://` hacia `10.0.2.2` y `localhost` para el emulador.
 - Imagen privada en GHCR; cada nodo hace `docker login ghcr.io` con un token `read:packages` que no entra al repo.
 - Tokens: ver 4.2. El token de la app vive cifrado en el teléfono (3.9).
 - El compose de producción no publica puertos del servidor en el host.
@@ -394,6 +428,6 @@ Decisiones tomadas por el Coordinador sin consulta explícita; el usuario puede 
 - Latido cada 5 minutos y umbral de en línea de 15 minutos.
 - Páginas de hasta 100 pagos.
 - Errores en formato RFC 7807.
-- Clave con SHA-256 y `device_id` como UUID aleatorio.
+- Clave con SHA-512 (128 hex) y `device_id` como UUID aleatorio.
 - Token del teléfono cifrado con Android Keystore.
 - Sin historial de latidos en el servidor.

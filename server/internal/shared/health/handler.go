@@ -39,17 +39,27 @@ func (h *Handler) ObtenerSalud(ctx context.Context, _ api.ObtenerSaludRequestObj
 	}
 
 	return api.ObtenerSalud200JSONResponse{
-		Status: api.Ok,
+		Body: api.Salud{
+			Status: api.Ok,
+		},
+		Headers: api.ObtenerSalud200ResponseHeaders{
+			CacheControl: "no-store",
+		},
 	}, nil
 }
 
 func unavailableHealthResponse() api.ObtenerSalud503ApplicationProblemPlusJSONResponse {
 	return api.ObtenerSalud503ApplicationProblemPlusJSONResponse{
 		NoDisponibleApplicationProblemPlusJSONResponse: api.NoDisponibleApplicationProblemPlusJSONResponse{
-			Type:   "about:blank",
-			Title:  "Servicio no disponible",
-			Status: http.StatusServiceUnavailable,
-			Detail: "No hay conexión con Postgres.",
+			Body: api.Problema{
+				Type:   "about:blank",
+				Title:  "Servicio no disponible",
+				Status: http.StatusServiceUnavailable,
+				Detail: "No hay conexión con Postgres.",
+			},
+			Headers: api.NoDisponibleResponseHeaders{
+				CacheControl: "no-store",
+			},
 		},
 	}
 }

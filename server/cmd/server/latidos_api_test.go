@@ -215,6 +215,7 @@ func TestLatidosAPI_FlujoCompleto_Integration(t *testing.T) {
 	router.ServeHTTP(recEstado0, reqEstado0)
 
 	require.Equal(t, http.StatusOK, recEstado0.Code)
+	assert.Equal(t, "no-store", recEstado0.Header().Get("Cache-Control"))
 	assert.Contains(t, recEstado0.Body.String(), `"dispositivos":[]`)
 	var estado0 api.Estado
 	require.NoError(t, json.Unmarshal(recEstado0.Body.Bytes(), &estado0))
@@ -237,6 +238,7 @@ func TestLatidosAPI_FlujoCompleto_Integration(t *testing.T) {
 
 	recB := postLatido(`{"device_id":"` + devB + `","version_app":"0.1.0","pendientes":4,"permiso_notificaciones":false}`)
 	assert.Equal(t, http.StatusNoContent, recB.Code)
+	assert.Equal(t, "no-store", recB.Header().Get("Cache-Control"))
 	assert.Empty(t, recB.Body.Bytes())
 
 	// 3. Justo antes del umbral (9m59s): devB sigue en línea.

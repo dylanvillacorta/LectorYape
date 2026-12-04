@@ -25,6 +25,10 @@ data class PagoNuevo(
     val remitente: String? = null,
     @SerialName("monto")
     val monto: String? = null,
+    @SerialName("codigo")
+    val codigo: String? = null,
+    @SerialName("esquema")
+    val esquema: String,
     @SerialName("texto_crudo")
     val textoCrudo: String
 )

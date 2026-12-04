@@ -16,7 +16,10 @@ type PagosSecuencia struct {
 // Annotations configura el nombre de tabla en Postgres.
 func (PagosSecuencia) Annotations() []schema.Annotation {
 	return []schema.Annotation{
-		entsql.Annotation{Table: "pagos_secuencia"},
+		entsql.Annotation{
+			Table:  "pagos_secuencia",
+			Checks: map[string]string{"pagos_secuencia_id_check": "id = 1"},
+		},
 	}
 }
 

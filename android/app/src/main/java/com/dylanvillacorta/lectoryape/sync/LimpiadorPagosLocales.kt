@@ -1,5 +1,8 @@
 package com.dylanvillacorta.lectoryape.sync
 
+import java.time.Instant
+import java.time.ZoneId
+
 /**
  * Abstraccion de persistencia para pruebas JVM puras de la limpieza local.
  */
@@ -8,7 +11,7 @@ fun interface RepositorioLimpiezaPagos {
 }
 
 /**
- * Logica pura de limpieza diaria de pagos ya publicados con mas de 24 horas.
+ * Logica pura de limpieza diaria de pagos ya publicados con mas de 10 dias.
  */
 class LimpiadorPagosLocales(
     private val repositorio: RepositorioLimpiezaPagos,
@@ -20,8 +23,16 @@ class LimpiadorPagosLocales(
     }
 
     companion object {
-        const val RETENCION_MS: Long = 24L * 60L * 60L * 1000L
+        const val DIAS_RETENCION: Long = 10L
+        const val RETENCION_MS: Long = DIAS_RETENCION * 24L * 60L * 60L * 1000L
+        val ZONA_LIMA: ZoneId = ZoneId.of("America/Lima")
 
-        fun calcularCorteMs(ahoraMs: Long): Long = ahoraMs - RETENCION_MS
+        fun calcularCorteMs(ahoraMs: Long): Long {
+            return Instant.ofEpochMilli(ahoraMs)
+                .atZone(ZONA_LIMA)
+                .minusDays(DIAS_RETENCION)
+                .toInstant()
+                .toEpochMilli()
+        }
     }
 }

@@ -118,6 +118,40 @@ func (_u *PagoUpdate) ClearMonto() *PagoUpdate {
 	return _u
 }
 
+// SetCodigo sets the "codigo" field.
+func (_u *PagoUpdate) SetCodigo(v string) *PagoUpdate {
+	_u.mutation.SetCodigo(v)
+	return _u
+}
+
+// SetNillableCodigo sets the "codigo" field if the given value is not nil.
+func (_u *PagoUpdate) SetNillableCodigo(v *string) *PagoUpdate {
+	if v != nil {
+		_u.SetCodigo(*v)
+	}
+	return _u
+}
+
+// ClearCodigo clears the value of the "codigo" field.
+func (_u *PagoUpdate) ClearCodigo() *PagoUpdate {
+	_u.mutation.ClearCodigo()
+	return _u
+}
+
+// SetEsquema sets the "esquema" field.
+func (_u *PagoUpdate) SetEsquema(v string) *PagoUpdate {
+	_u.mutation.SetEsquema(v)
+	return _u
+}
+
+// SetNillableEsquema sets the "esquema" field if the given value is not nil.
+func (_u *PagoUpdate) SetNillableEsquema(v *string) *PagoUpdate {
+	if v != nil {
+		_u.SetEsquema(*v)
+	}
+	return _u
+}
+
 // SetPagadoEn sets the "pagado_en" field.
 func (_u *PagoUpdate) SetPagadoEn(v time.Time) *PagoUpdate {
 	_u.mutation.SetPagadoEn(v)
@@ -195,6 +229,11 @@ func (_u *PagoUpdate) check() error {
 			return &ValidationError{Name: "post_time", err: fmt.Errorf(`ent: validator failed for field "Pago.post_time": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Esquema(); ok {
+		if err := pago.EsquemaValidator(v); err != nil {
+			return &ValidationError{Name: "esquema", err: fmt.Errorf(`ent: validator failed for field "Pago.esquema": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -233,6 +272,15 @@ func (_u *PagoUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.MontoCleared() {
 		_spec.ClearField(pago.FieldMonto, field.TypeOther)
+	}
+	if value, ok := _u.mutation.Codigo(); ok {
+		_spec.SetField(pago.FieldCodigo, field.TypeString, value)
+	}
+	if _u.mutation.CodigoCleared() {
+		_spec.ClearField(pago.FieldCodigo, field.TypeString)
+	}
+	if value, ok := _u.mutation.Esquema(); ok {
+		_spec.SetField(pago.FieldEsquema, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.PagadoEn(); ok {
 		_spec.SetField(pago.FieldPagadoEn, field.TypeTime, value)
@@ -349,6 +397,40 @@ func (_u *PagoUpdateOne) ClearMonto() *PagoUpdateOne {
 	return _u
 }
 
+// SetCodigo sets the "codigo" field.
+func (_u *PagoUpdateOne) SetCodigo(v string) *PagoUpdateOne {
+	_u.mutation.SetCodigo(v)
+	return _u
+}
+
+// SetNillableCodigo sets the "codigo" field if the given value is not nil.
+func (_u *PagoUpdateOne) SetNillableCodigo(v *string) *PagoUpdateOne {
+	if v != nil {
+		_u.SetCodigo(*v)
+	}
+	return _u
+}
+
+// ClearCodigo clears the value of the "codigo" field.
+func (_u *PagoUpdateOne) ClearCodigo() *PagoUpdateOne {
+	_u.mutation.ClearCodigo()
+	return _u
+}
+
+// SetEsquema sets the "esquema" field.
+func (_u *PagoUpdateOne) SetEsquema(v string) *PagoUpdateOne {
+	_u.mutation.SetEsquema(v)
+	return _u
+}
+
+// SetNillableEsquema sets the "esquema" field if the given value is not nil.
+func (_u *PagoUpdateOne) SetNillableEsquema(v *string) *PagoUpdateOne {
+	if v != nil {
+		_u.SetEsquema(*v)
+	}
+	return _u
+}
+
 // SetPagadoEn sets the "pagado_en" field.
 func (_u *PagoUpdateOne) SetPagadoEn(v time.Time) *PagoUpdateOne {
 	_u.mutation.SetPagadoEn(v)
@@ -439,6 +521,11 @@ func (_u *PagoUpdateOne) check() error {
 			return &ValidationError{Name: "post_time", err: fmt.Errorf(`ent: validator failed for field "Pago.post_time": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.Esquema(); ok {
+		if err := pago.EsquemaValidator(v); err != nil {
+			return &ValidationError{Name: "esquema", err: fmt.Errorf(`ent: validator failed for field "Pago.esquema": %w`, err)}
+		}
+	}
 	return nil
 }
 
@@ -494,6 +581,15 @@ func (_u *PagoUpdateOne) sqlSave(ctx context.Context) (_node *Pago, err error) {
 	}
 	if _u.mutation.MontoCleared() {
 		_spec.ClearField(pago.FieldMonto, field.TypeOther)
+	}
+	if value, ok := _u.mutation.Codigo(); ok {
+		_spec.SetField(pago.FieldCodigo, field.TypeString, value)
+	}
+	if _u.mutation.CodigoCleared() {
+		_spec.ClearField(pago.FieldCodigo, field.TypeString)
+	}
+	if value, ok := _u.mutation.Esquema(); ok {
+		_spec.SetField(pago.FieldEsquema, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.PagadoEn(); ok {
 		_spec.SetField(pago.FieldPagadoEn, field.TypeTime, value)

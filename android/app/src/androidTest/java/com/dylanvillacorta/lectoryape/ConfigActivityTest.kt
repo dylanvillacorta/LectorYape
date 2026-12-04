@@ -176,4 +176,16 @@ class ConfigActivityTest {
         }
         return false
     }
+
+    @Test
+    fun networkSecurityConfigDebugPermiteSoloEmuladorYLocalhost() {
+        if (!BuildConfig.DEBUG) return
+        val policy = android.security.NetworkSecurityPolicy.getInstance()
+        assertFalse(policy.isCleartextTrafficPermitted)
+        assertTrue(policy.isCleartextTrafficPermitted("10.0.2.2"))
+        assertTrue(policy.isCleartextTrafficPermitted("localhost"))
+        assertFalse(policy.isCleartextTrafficPermitted("127.0.0.1"))
+        assertFalse(policy.isCleartextTrafficPermitted("pagos.ejemplo.com"))
+        assertFalse(policy.isCleartextTrafficPermitted("sub.localhost"))
+    }
 }

@@ -30,6 +30,10 @@ type Pago struct {
 	Remitente *string `json:"remitente,omitempty"`
 	// Monto holds the value of the "monto" field.
 	Monto *decimal.Decimal `json:"monto,omitempty"`
+	// Codigo holds the value of the "codigo" field.
+	Codigo *string `json:"codigo,omitempty"`
+	// Esquema holds the value of the "esquema" field.
+	Esquema string `json:"esquema,omitempty"`
 	// PagadoEn holds the value of the "pagado_en" field.
 	PagadoEn time.Time `json:"pagado_en,omitempty"`
 	// RecibidoEn holds the value of the "recibido_en" field.
@@ -48,7 +52,7 @@ func (*Pago) scanValues(columns []string) ([]any, error) {
 			values[i] = &sql.NullScanner{S: new(decimal.Decimal)}
 		case pago.FieldID, pago.FieldPostTime:
 			values[i] = new(sql.NullInt64)
-		case pago.FieldIdempotencyKey, pago.FieldDeviceID, pago.FieldNotifKey, pago.FieldRemitente, pago.FieldTextoCrudo:
+		case pago.FieldIdempotencyKey, pago.FieldDeviceID, pago.FieldNotifKey, pago.FieldRemitente, pago.FieldCodigo, pago.FieldEsquema, pago.FieldTextoCrudo:
 			values[i] = new(sql.NullString)
 		case pago.FieldPagadoEn, pago.FieldRecibidoEn:
 			values[i] = new(sql.NullTime)
@@ -110,6 +114,19 @@ func (_m *Pago) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Monto = new(decimal.Decimal)
 				*_m.Monto = *value.S.(*decimal.Decimal)
+			}
+		case pago.FieldCodigo:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field codigo", values[i])
+			} else if value.Valid {
+				_m.Codigo = new(string)
+				*_m.Codigo = value.String
+			}
+		case pago.FieldEsquema:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field esquema", values[i])
+			} else if value.Valid {
+				_m.Esquema = value.String
 			}
 		case pago.FieldPagadoEn:
 			if value, ok := values[i].(*sql.NullTime); !ok {
@@ -186,6 +203,14 @@ func (_m *Pago) String() string {
 		builder.WriteString("monto=")
 		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
+	builder.WriteString(", ")
+	if v := _m.Codigo; v != nil {
+		builder.WriteString("codigo=")
+		builder.WriteString(*v)
+	}
+	builder.WriteString(", ")
+	builder.WriteString("esquema=")
+	builder.WriteString(_m.Esquema)
 	builder.WriteString(", ")
 	builder.WriteString("pagado_en=")
 	builder.WriteString(_m.PagadoEn.Format(time.ANSIC))

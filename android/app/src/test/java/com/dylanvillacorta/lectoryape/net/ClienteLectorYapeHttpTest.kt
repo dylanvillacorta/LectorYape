@@ -58,17 +58,21 @@ class ClienteLectorYapeHttpTest {
 
     private fun pagoEjemplo(
         remitente: String? = "Juan Perez",
-        monto: String? = "25.00"
+        monto: String? = "25.00",
+        codigo: String? = "482",
+        esquema: String = "YAPE_PAGO_CON_CODIGO_V1"
     ): PagoNuevo {
         val postTime = 1732633500000L // 2024-11-26T10:05:00-05:00
         return PagoNuevo(
-            clave = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            clave = "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145",
             deviceId = "550e8400-e29b-41d4-a716-446655440000",
             notifKey = "0|com.bcp.innovacxion.yapeapp|1001|null|10234",
             postTime = postTime,
             pagadoEn = FormateadorFechaIso.aIso8601Lima(postTime),
             remitente = remitente,
             monto = monto,
+            codigo = codigo,
+            esquema = esquema,
             textoCrudo = "Yape! Juan Perez te envio un pago por S/ 25.00"
         )
     }
@@ -97,7 +101,7 @@ class ClienteLectorYapeHttpTest {
 
         val json = Json.parseToJsonElement(capturedBody!!).jsonObject
         assertEquals(
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145",
             json["clave"]!!.jsonPrimitive.content
         )
         assertEquals("550e8400-e29b-41d4-a716-446655440000", json["device_id"]!!.jsonPrimitive.content)
@@ -106,6 +110,8 @@ class ClienteLectorYapeHttpTest {
         assertEquals("2024-11-26T10:05:00-05:00", json["pagado_en"]!!.jsonPrimitive.content)
         assertEquals("Juan Perez", json["remitente"]!!.jsonPrimitive.content)
         assertEquals("25.00", json["monto"]!!.jsonPrimitive.content)
+        assertEquals("482", json["codigo"]!!.jsonPrimitive.content)
+        assertEquals("YAPE_PAGO_CON_CODIGO_V1", json["esquema"]!!.jsonPrimitive.content)
         assertEquals(
             "Yape! Juan Perez te envio un pago por S/ 25.00",
             json["texto_crudo"]!!.jsonPrimitive.content
@@ -113,7 +119,7 @@ class ClienteLectorYapeHttpTest {
     }
 
     @Test
-    fun enviarPagoOmiteRemitenteYMontoCuandoSonNulos() = runTest {
+    fun enviarPagoOmiteRemitenteMontoYCodigoCuandoSonNulos() = runTest {
         var capturedBody: String? = null
         val cliente = clienteConInterceptor { _, body ->
             capturedBody = body
@@ -123,13 +129,50 @@ class ClienteLectorYapeHttpTest {
         val resultado = cliente.enviarPago(
             urlBase = "https://yape.ejemplo.com",
             tokenApp = "tok",
-            pago = pagoEjemplo(remitente = null, monto = null)
+            pago = pagoEjemplo(
+                remitente = null,
+                monto = null,
+                codigo = null,
+                esquema = "PAQUETE_SIN_ESQUEMA"
+            )
         )
 
         assertEquals(ResultadoEnvioPago.Exito(seq = 123L, duplicado = true), resultado)
         val json = Json.parseToJsonElement(capturedBody!!).jsonObject
         assertFalse(json.containsKey("remitente"))
         assertFalse(json.containsKey("monto"))
+        assertFalse(json.containsKey("codigo"))
+        assertEquals("PAQUETE_SIN_ESQUEMA", json["esquema"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun enviarPagoSerializaOtraBilleteraSinCodigoYConEsquemaExacto() = runTest {
+        var capturedBody: String? = null
+        val cliente = clienteConInterceptor { _, body ->
+            capturedBody = body
+            201 to """{"seq":45,"duplicado":false}"""
+        }
+
+        val resultado = cliente.enviarPago(
+            urlBase = "https://yape.ejemplo.com",
+            tokenApp = "tok",
+            pago = pagoEjemplo(
+                remitente = "MARTA SOFIA RIOS CALLE",
+                monto = "19.50",
+                codigo = null,
+                esquema = "YAPE_PAGO_OTRA_BILLETERA_V1"
+            )
+        )
+
+        assertEquals(ResultadoEnvioPago.Exito(seq = 45L, duplicado = false), resultado)
+        val json = Json.parseToJsonElement(capturedBody!!).jsonObject
+        assertFalse(json.containsKey("codigo"))
+        assertFalse(capturedBody!!.contains("\"codigo\""))
+        assertEquals("YAPE_PAGO_OTRA_BILLETERA_V1", json["esquema"]!!.jsonPrimitive.content)
+        assertEquals(
+            setOf("clave", "device_id", "notif_key", "post_time", "pagado_en", "remitente", "monto", "esquema", "texto_crudo"),
+            json.keys
+        )
     }
 
     @Test
@@ -174,16 +217,33 @@ class ClienteLectorYapeHttpTest {
     }
 
     @Test
-    fun validacionUrlRechazaHttpEnReleaseYAceptaEnDebug() = runTest {
+    fun validacionUrlRechazaHttpEnReleaseYAceptaSoloEmuladorOLocalhostEnDebug() = runTest {
+        var llamadasHttp = 0
         val clienteRelease = clienteConInterceptor(permitirHttp = false) { _, _ ->
+            llamadasHttp++
             200 to """{"status":"ok"}"""
         }
-        val clienteDebug = clienteConInterceptor(permitirHttp = true) { _, _ ->
-            200 to """{"status":"ok"}"""
+        val clienteDebug = clienteConInterceptor(permitirHttp = true) { req, _ ->
+            if (req.url.encodedPath == "/v1/latidos") {
+                204 to ""
+            } else {
+                200 to """{"status":"ok"}"""
+            }
         }
 
-        assertTrue(clienteRelease.verificarSalud("http://10.0.2.2:30620") is ResultadoSalud.ErrorPermanente)
+        val latido = Latido("550e8400-e29b-41d4-a716-446655440000", "0.1.0", 0, true)
+        for (urlHttp in listOf("http://10.0.2.2:30620", "http://localhost:30620", "http://pagos.ejemplo.com")) {
+            assertTrue(clienteRelease.verificarSalud(urlHttp) is ResultadoSalud.ErrorPermanente)
+            assertTrue(clienteRelease.enviarPago(urlHttp, "tok", pagoEjemplo()) is ResultadoEnvioPago.ErrorPermanente)
+            assertTrue(clienteRelease.enviarLatido(urlHttp, "tok", latido) is ResultadoLatido.ErrorPermanente)
+        }
+        assertEquals(0, llamadasHttp)
+
         assertEquals(ResultadoSalud.Ok, clienteDebug.verificarSalud("http://10.0.2.2:30620"))
+        assertEquals(ResultadoSalud.Ok, clienteDebug.verificarSalud("http://localhost:30620"))
+        assertEquals(ResultadoLatido.Ok, clienteDebug.enviarLatido("http://localhost:30620", "tok", latido))
+        assertTrue(clienteDebug.verificarSalud("http://pagos.ejemplo.com") is ResultadoSalud.ErrorPermanente)
+        assertTrue(clienteDebug.verificarSalud("http://127.0.0.1:30620") is ResultadoSalud.ErrorPermanente)
         assertEquals(ResultadoSalud.Ok, clienteRelease.verificarSalud("https://yape.ejemplo.com"))
     }
 
@@ -247,16 +307,20 @@ class ClienteLectorYapeHttpTest {
         }
 
         cliente.enviarPago("https://yape.ejemplo.com", "tok", pagoEjemplo())
-        cliente.enviarPago("https://yape.ejemplo.com", "tok", pagoEjemplo(remitente = null, monto = null))
+        cliente.enviarPago(
+            "https://yape.ejemplo.com",
+            "tok",
+            pagoEjemplo(remitente = null, monto = null, codigo = null, esquema = "PAQUETE_SIN_ESQUEMA")
+        )
 
         val jsonCon = Json.parseToJsonElement(capturedWithOptionals!!).jsonObject
         assertEquals(
-            setOf("clave", "device_id", "notif_key", "post_time", "pagado_en", "remitente", "monto", "texto_crudo"),
+            setOf("clave", "device_id", "notif_key", "post_time", "pagado_en", "remitente", "monto", "codigo", "esquema", "texto_crudo"),
             jsonCon.keys
         )
         val jsonSin = Json.parseToJsonElement(capturedWithoutOptionals!!).jsonObject
         assertEquals(
-            setOf("clave", "device_id", "notif_key", "post_time", "pagado_en", "texto_crudo"),
+            setOf("clave", "device_id", "notif_key", "post_time", "pagado_en", "esquema", "texto_crudo"),
             jsonSin.keys
         )
     }

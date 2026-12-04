@@ -115,7 +115,7 @@ class EncoladorLimpiezaTest {
         val db = LectorYapeDatabase.getInstance(context)
         val dao = db.pagoDao()
         val ahoraMs = System.currentTimeMillis()
-        val dosDiasMs = 2L * 24L * 60L * 60L * 1000L
+        val onceDiasMs = 11L * 24L * 60L * 60L * 1000L
 
         val request = OneTimeWorkRequestBuilder<LimpiezaPagosWorker>().build()
         try {
@@ -125,13 +125,13 @@ class EncoladorLimpiezaTest {
                     PagoEntity(
                         clave = "worker-pub-viejo",
                         notifKey = "0|yape|worker-pub-viejo",
-                        postTime = ahoraMs - dosDiasMs,
+                        postTime = ahoraMs - onceDiasMs,
                         remitente = "Ana",
                         monto = "10.00",
                         textoCrudo = "Yape! Ana te envio S/ 10.00",
                         estado = EstadoPago.PUBLICADO,
-                        guardadoEn = ahoraMs - dosDiasMs,
-                        publicadoEn = ahoraMs - dosDiasMs,
+                        guardadoEn = ahoraMs - onceDiasMs,
+                        publicadoEn = ahoraMs - onceDiasMs,
                         seqServidor = 1L
                     )
                 )
@@ -139,12 +139,12 @@ class EncoladorLimpiezaTest {
                     PagoEntity(
                         clave = "worker-pend-viejo",
                         notifKey = "0|yape|worker-pend-viejo",
-                        postTime = ahoraMs - dosDiasMs,
+                        postTime = ahoraMs - onceDiasMs,
                         remitente = "Luis",
                         monto = "20.00",
                         textoCrudo = "Yape! Luis te envio S/ 20.00",
                         estado = EstadoPago.PENDIENTE,
-                        guardadoEn = ahoraMs - dosDiasMs,
+                        guardadoEn = ahoraMs - onceDiasMs,
                         publicadoEn = null,
                         seqServidor = null
                     )

@@ -14,6 +14,8 @@ data class PagoPendiente(
     val postTime: Long,
     val remitente: String?,
     val monto: String?,
+    val codigo: String? = null,
+    val esquema: String = "PAQUETE_SIN_ESQUEMA",
     val textoCrudo: String
 )
 
@@ -99,6 +101,8 @@ class PublicadorPagos(
                 pagadoEn = FormateadorFechaIso.aIso8601Lima(pago.postTime),
                 remitente = pago.remitente?.takeIf { it.isNotBlank() },
                 monto = pago.monto?.takeIf { it.isNotBlank() },
+                codigo = pago.codigo?.takeIf { it.isNotBlank() },
+                esquema = pago.esquema.takeIf { it.isNotBlank() } ?: "PAQUETE_SIN_ESQUEMA",
                 textoCrudo = pago.textoCrudo
             )
 
