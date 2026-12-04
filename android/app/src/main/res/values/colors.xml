@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="aviso_fondo">#FFF4E5</color>
+    <color name="aviso_borde">#E65100</color>
+    <color name="aviso_titulo">#B71C1C</color>
+    <color name="todo_listo_fondo">#E8F5E9</color>
+    <color name="todo_listo_borde">#2E7D32</color>
+    <color name="todo_listo_texto">#1B5E20</color>
+</resources>

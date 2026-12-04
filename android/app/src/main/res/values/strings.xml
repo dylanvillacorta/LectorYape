@@ -40,5 +40,43 @@
     <string name="keepalive_channel_description">Mantiene activo el lector de pagos de Yape en segundo plano</string>
     <string name="keepalive_notification_title">LectorYape activo</string>
     <string name="keepalive_notification_text">Escuchando notificaciones de pago de Yape</string>
+    <string name="keepalive_notification_missing_format">Falta activar: %1$s</string>
+    <string name="keepalive_missing_notification_access">acceso a notificaciones</string>
+    <string name="keepalive_missing_post_notifications">permiso de notificaciones</string>
+    <string name="keepalive_missing_battery_optimization">exención de batería</string>
+    <string name="keepalive_missing_service_active">servicio activo</string>
+    <string name="keepalive_missing_server_config">configuración de servidor</string>
     <string name="keepalive_special_use_subtype">Mantiene activo el lector de notificaciones de pagos Yape y envía latidos periódicos al servidor interno</string>
+
+    <string name="permisos_todo_listo">Todo listo: todos los permisos y ajustes están activos.</string>
+    <string name="btn_ver_guia">Ver guía</string>
+    <string name="btn_abrir_ajustes">Abrir ajustes</string>
+    <string name="btn_abrir_info_app">Ajustes restringidos (Info app)</string>
+    <string name="btn_cerrar">Cerrar</string>
+
+    <string name="aviso_titulo_acceso_notificaciones">Falta: Acceso a notificaciones</string>
+    <string name="aviso_resumen_acceso_notificaciones">Necesario para leer los avisos de pago de Yape. En Android 13 primero habilita «Permitir ajustes restringidos».</string>
+    <string name="aviso_titulo_post_notifications">Falta: Permiso de notificaciones</string>
+    <string name="aviso_resumen_post_notifications">Necesario en Android 13 o superior para mostrar el estado del servicio fijo en la barra.</string>
+    <string name="aviso_titulo_exencion_bateria">Falta: Exención de optimización de batería</string>
+    <string name="aviso_resumen_exencion_bateria">Evita que Android suspenda el lector de pagos cuando la pantalla está apagada.</string>
+    <string name="aviso_titulo_servicio_activo">Falta: Servicio en primer plano activo</string>
+    <string name="aviso_resumen_servicio_activo">Mantiene vivo el lector y el envío de latidos cada 5 minutos.</string>
+    <string name="aviso_titulo_configuracion_servidor">Falta: Configuración del servidor</string>
+    <string name="aviso_resumen_configuracion_servidor">Ingresa la URL HTTPS del servidor y el token de la app para publicar pagos.</string>
+
+    <string name="guia_titulo_acceso_notificaciones">Guía: Acceso a notificaciones</string>
+    <string name="guia_cuerpo_acceso_notificaciones">Por qué hace falta: sin acceso a notificaciones, LectorYape no puede leer los pagos de Yape y se perderán ventas.\n\nPasos en Android 13:\n1. Si instalaste el APK manualmente, toca «Ajustes restringidos (Info app)» abajo.\n2. En Información de la app, toca el menú de tres puntos arriba a la derecha y elige «Permitir ajustes restringidos».\n3. Vuelve y toca «Abrir ajustes» (o ve a Ajustes &gt; Aplicaciones &gt; Acceso especial de aplicaciones &gt; Acceso a notificaciones).\n4. Selecciona «LectorYape» en la lista.\n5. Activa «Permitir acceso a las notificaciones» y confirma en «Permitir».\n6. Regresa a LectorYape para comprobar que el aviso desapareció.</string>
+
+    <string name="guia_titulo_post_notifications">Guía: Permiso de notificaciones</string>
+    <string name="guia_cuerpo_post_notifications">Por qué hace falta: en Android 13+, este permiso permite mostrar la notificación fija que indica si el lector está activo o si falta algún ajuste.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para mostrar el diálogo de permiso del sistema.\n2. Elige «Permitir» cuando Android pregunte si LectorYape puede enviar notificaciones.\n3. Si no aparece el diálogo, entra a Ajustes &gt; Aplicaciones &gt; Ver todas &gt; LectorYape &gt; Notificaciones.\n4. Activa «Todas las notificaciones de LectorYape» y vuelve a la app.</string>
+
+    <string name="guia_titulo_exencion_bateria">Guía: Exención de batería</string>
+    <string name="guia_cuerpo_exencion_bateria">Por qué hace falta: sin esta exención, el ahorro de batería (Doze) detiene el servicio en segundo plano y se pierden o retrasan pagos.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para abrir la solicitud de exención de batería.\n2. Toca «Permitir» en el cuadro «¿Dejar que la app siempre se ejecute en segundo plano?».\n3. Si se abre la lista general, ve a Ajustes &gt; Aplicaciones &gt; Ver todas &gt; LectorYape &gt; Uso de batería de la app.\n4. Selecciona «Sin restricciones» y regresa a LectorYape.</string>
+
+    <string name="guia_titulo_servicio_activo">Guía: Servicio en primer plano</string>
+    <string name="guia_cuerpo_servicio_activo">Por qué hace falta: el servicio en primer plano mantiene vivo el lector tras reinicios y envía latidos cada 5 minutos al servidor.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para iniciar el servicio en primer plano de inmediato.\n2. Verifica que aparezca la notificación fija «LectorYape activo» en la barra superior.\n3. Si no aparece, revisa primero el permiso de notificaciones y la exención de batería.</string>
+
+    <string name="guia_titulo_configuracion_servidor">Guía: Configuración del servidor</string>
+    <string name="guia_cuerpo_configuracion_servidor">Por qué hace falta: sin la URL del servidor y el token de la app, los pagos capturados quedan solo en el teléfono y no se envían.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para ir directo al formulario de URL y token.\n2. Ingresa la URL del servidor empezando por https:// (sin barra final).\n3. Pega el token secreto de la app entregado por el administrador.\n4. Toca «Guardar» y luego «Probar conexión» para confirmar respuesta OK.</string>
 </resources>
