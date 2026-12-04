@@ -34,6 +34,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -47,6 +50,9 @@ import kotlinx.coroutines.launch
 class KeepaliveService : Service() {
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val configuracionLocal by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ConfiguracionLocal(applicationContext)
+    }
     private val pruebaConexionEnCurso = AtomicBoolean(false)
     private val latidoLock = Any()
     private var latidoJob: Job? = null
@@ -59,9 +65,10 @@ class KeepaliveService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         asegurarCanalNotificacion(this)
-        val notification = construirNotificacion(this)
+        val notification = construirNotificacion(this, configuracionLocal)
         iniciarEnPrimerPlano(notification)
         corriendo.set(true)
+        estadoActivoFlow.value = true
 
         val permisoActivo = tieneAccesoANotificaciones(this)
         val ahoraMs = SystemClock.elapsedRealtime()
@@ -86,6 +93,8 @@ class KeepaliveService : Service() {
 
     override fun onDestroy() {
         corriendo.set(false)
+        estadoActivoFlow.value = false
+        ultimoTextoNotificacion = null
         synchronized(latidoLock) {
             latidoJob?.cancel()
             latidoJob = null
@@ -156,7 +165,7 @@ class KeepaliveService : Service() {
                         delay(retardoInicialMs)
                     }
                     while (isActive) {
-                        actualizarNotificacion(this@KeepaliveService)
+                        actualizarNotificacion(this@KeepaliveService, configuracionLocal)
                         delay(intervaloMs)
                     }
                 }
@@ -177,7 +186,11 @@ class KeepaliveService : Service() {
         private const val ENABLED_NOTIFICATION_LISTENERS_KEY = "enabled_notification_listeners"
 
         private val corriendo = AtomicBoolean(false)
+        private val estadoActivoFlow = MutableStateFlow(false)
         private val ultimoRebindElapsedMs = AtomicLong(-1L)
+
+        @Volatile
+        private var ultimoTextoNotificacion: String? = null
 
         @Volatile
         internal var intervaloLatidoMsOverride: Long? = null
@@ -188,7 +201,12 @@ class KeepaliveService : Service() {
         @Volatile
         internal var crearEnviadorLatidoParaPruebas: ((Context) -> EnviadorLatido)? = null
 
+        @Volatile
+        internal var verificarPermisoPostParaPruebas: ((Context) -> Boolean)? = null
+
         fun estaCorriendo(): Boolean = corriendo.get()
+
+        internal fun observarEstadoActivo(): StateFlow<Boolean> = estadoActivoFlow.asStateFlow()
 
         /**
          * Inicia el servicio en primer plano si aun no esta corriendo.
@@ -220,26 +238,33 @@ class KeepaliveService : Service() {
 
         internal fun obtenerEstadoSistema(
             context: Context,
-            servicioActivo: Boolean = estaCorriendo()
+            servicioActivo: Boolean = estaCorriendo(),
+            config: ConfiguracionLocal = ConfiguracionLocal(context)
         ): EstadoSistemaPermisos {
-            val permisoPost = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return EstadoSistemaPermisos(
+                sdkInt = Build.VERSION.SDK_INT,
+                accesoNotificaciones = tieneAccesoANotificaciones(context),
+                permisoPostNotificaciones = tienePermisoPostNotificaciones(context),
+                exencionBateria = tieneExencionBateria(context),
+                servicioActivo = servicioActivo,
+                urlServidor = config.obtenerUrlServidor(),
+                tokenApp = config.obtenerTokenApp()
+            )
+        }
+
+        internal fun tienePermisoPostNotificaciones(context: Context): Boolean {
+            verificarPermisoPostParaPruebas?.let { return it(context) }
+            return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
                     PackageManager.PERMISSION_GRANTED
             } else {
                 true
             }
+        }
+
+        internal fun tieneExencionBateria(context: Context): Boolean {
             val powerManager = context.getSystemService(PowerManager::class.java)
-            val exencionBateria = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
-            val config = ConfiguracionLocal(context)
-            return EstadoSistemaPermisos(
-                sdkInt = Build.VERSION.SDK_INT,
-                accesoNotificaciones = tieneAccesoANotificaciones(context),
-                permisoPostNotificaciones = permisoPost,
-                exencionBateria = exencionBateria,
-                servicioActivo = servicioActivo,
-                urlServidor = config.obtenerUrlServidor(),
-                tokenApp = config.obtenerTokenApp()
-            )
+            return powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
         }
 
         /**
@@ -279,9 +304,22 @@ class KeepaliveService : Service() {
             manager.createNotificationChannel(channel)
         }
 
-        internal fun actualizarNotificacion(context: Context) {
+        internal fun actualizarNotificacion(
+            context: Context,
+            config: ConfiguracionLocal = ConfiguracionLocal(context)
+        ) {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
-            manager.notify(NOTIFICATION_ID, construirNotificacion(context))
+            val faltantes = ComprobadorPermisos.evaluarFaltantes(
+                obtenerEstadoSistema(context, servicioActivo = true, config = config)
+            )
+            val texto = construirTextoNotificacion(context, faltantes)
+            // Evita construir PendingIntent/Notification y notificar cuando el estado no cambio.
+            if (texto == ultimoTextoNotificacion) {
+                return
+            }
+            val notification = construirNotificacionParaEstado(context, faltantes, texto)
+            ultimoTextoNotificacion = texto
+            manager.notify(NOTIFICATION_ID, notification)
         }
 
         internal fun construirTextoNotificacion(
@@ -312,7 +350,23 @@ class KeepaliveService : Service() {
             )
         }
 
-        internal fun construirNotificacion(context: Context): Notification {
+        internal fun construirNotificacion(
+            context: Context,
+            config: ConfiguracionLocal = ConfiguracionLocal(context)
+        ): Notification {
+            val faltantes = ComprobadorPermisos.evaluarFaltantes(
+                obtenerEstadoSistema(context, servicioActivo = true, config = config)
+            )
+            val texto = construirTextoNotificacion(context, faltantes)
+            ultimoTextoNotificacion = texto
+            return construirNotificacionParaEstado(context, faltantes, texto)
+        }
+
+        internal fun construirNotificacionParaEstado(
+            context: Context,
+            faltantes: List<RequisitoFaltante>,
+            texto: String = construirTextoNotificacion(context, faltantes)
+        ): Notification {
             val launchIntent = Intent().setComponent(
                 ComponentName(context, CONFIG_ACTIVITY_CLASS)
             ).apply {
@@ -324,11 +378,6 @@ class KeepaliveService : Service() {
                 launchIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-
-            val faltantes = ComprobadorPermisos.evaluarFaltantes(
-                obtenerEstadoSistema(context, servicioActivo = true)
-            )
-            val texto = construirTextoNotificacion(context, faltantes)
 
             val builder = Notification.Builder(context, CHANNEL_ID)
                 .setContentTitle(context.getString(R.string.keepalive_notification_title))

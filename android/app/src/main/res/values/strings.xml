@@ -51,6 +51,8 @@
     <string name="permisos_todo_listo">Todo listo: todos los permisos y ajustes están activos.</string>
     <string name="btn_ver_guia">Ver guía</string>
     <string name="btn_abrir_ajustes">Abrir ajustes</string>
+    <string name="cd_ver_guia_format">Ver guía para %1$s</string>
+    <string name="cd_abrir_ajustes_format">Abrir ajustes para %1$s</string>
     <string name="btn_abrir_info_app">Ajustes restringidos (Info app)</string>
     <string name="btn_cerrar">Cerrar</string>
 
@@ -69,7 +71,7 @@
     <string name="guia_cuerpo_acceso_notificaciones">Por qué hace falta: sin acceso a notificaciones, LectorYape no puede leer los pagos de Yape y se perderán ventas.\n\nPasos en Android 13:\n1. Si instalaste el APK manualmente, toca «Ajustes restringidos (Info app)» abajo.\n2. En Información de la app, toca el menú de tres puntos arriba a la derecha y elige «Permitir ajustes restringidos».\n3. Vuelve y toca «Abrir ajustes» (o ve a Ajustes &gt; Aplicaciones &gt; Acceso especial de aplicaciones &gt; Acceso a notificaciones).\n4. Selecciona «LectorYape» en la lista.\n5. Activa «Permitir acceso a las notificaciones» y confirma en «Permitir».\n6. Regresa a LectorYape para comprobar que el aviso desapareció.</string>
 
     <string name="guia_titulo_post_notifications">Guía: Permiso de notificaciones</string>
-    <string name="guia_cuerpo_post_notifications">Por qué hace falta: en Android 13+, este permiso permite mostrar la notificación fija que indica si el lector está activo o si falta algún ajuste.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para mostrar el diálogo de permiso del sistema.\n2. Elige «Permitir» cuando Android pregunte si LectorYape puede enviar notificaciones.\n3. Si no aparece el diálogo, entra a Ajustes &gt; Aplicaciones &gt; Ver todas &gt; LectorYape &gt; Notificaciones.\n4. Activa «Todas las notificaciones de LectorYape» y vuelve a la app.</string>
+    <string name="guia_cuerpo_post_notifications">Por qué hace falta: en Android 13+, este permiso permite mostrar la notificación fija que indica si el lector está activo o si falta algún ajuste.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para mostrar el diálogo de permiso del sistema.\n2. Elige «Permitir» cuando Android pregunte si LectorYape puede enviar notificaciones.\n3. Si ya lo rechazaste dos veces, «Abrir ajustes» te llevará directo a los ajustes de notificaciones de la app (o entra a Ajustes &gt; Aplicaciones &gt; Ver todas &gt; LectorYape &gt; Notificaciones).\n4. Activa «Todas las notificaciones de LectorYape» y vuelve a la app.</string>
 
     <string name="guia_titulo_exencion_bateria">Guía: Exención de batería</string>
     <string name="guia_cuerpo_exencion_bateria">Por qué hace falta: sin esta exención, el ahorro de batería (Doze) detiene el servicio en segundo plano y se pierden o retrasan pagos.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para abrir la solicitud de exención de batería.\n2. Toca «Permitir» en el cuadro «¿Dejar que la app siempre se ejecute en segundo plano?».\n3. Si se abre la lista general, ve a Ajustes &gt; Aplicaciones &gt; Ver todas &gt; LectorYape &gt; Uso de batería de la app.\n4. Selecciona «Sin restricciones» y regresa a LectorYape.</string>

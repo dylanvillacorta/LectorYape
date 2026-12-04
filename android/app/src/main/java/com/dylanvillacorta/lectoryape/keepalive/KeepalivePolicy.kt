@@ -1,5 +1,16 @@
 package com.dylanvillacorta.lectoryape.keepalive
 
+internal enum class AccionPostNotificaciones {
+    NO_APLICA,
+    SOLICITAR_DIALOGO,
+    ABRIR_AJUSTES_NOTIFICACIONES_APP
+}
+
+internal data class EstadoPostNotificaciones(
+    val denegaciones: Int = 0,
+    val rechazadoPermanentemente: Boolean = false
+)
+
 /**
  * Politica pura de decisiones para el ciclo de vida de `KeepaliveService` y el rebind del listener.
  * Sin dependencias de Android para permitir pruebas unitarias en la JVM.
@@ -41,6 +52,62 @@ internal object KeepalivePolicy {
         sdkInt: Int,
         permisoConcedido: Boolean
     ): Boolean = sdkInt >= API_LEVEL_TIRAMISU && !permisoConcedido
+
+    /**
+     * Indica si debe mostrarse automaticamente el dialogo de `POST_NOTIFICATIONS` al abrir la UI.
+     * Si el usuario ya lo rechazo al menos una vez, se evita quemar el ultimo intento automatico
+     * y se deja la accion explicita desde el boton «Abrir ajustes».
+     */
+    fun debeSolicitarPermisoPostNotificacionesAlAbrir(
+        sdkInt: Int,
+        permisoConcedido: Boolean,
+        estado: EstadoPostNotificaciones
+    ): Boolean {
+        if (!debeSolicitarPermisoPostNotificaciones(sdkInt, permisoConcedido)) return false
+        return estado.denegaciones == 0 && !estado.rechazadoPermanentemente
+    }
+
+    /**
+     * Decide si pulsar «Abrir ajustes» para `POST_NOTIFICATIONS` debe lanzar el dialogo del sistema
+     * o abrir los ajustes de notificaciones de la app (cuando ya fue rechazado dos veces).
+     */
+    fun decidirAccionPostNotificaciones(
+        sdkInt: Int,
+        permisoConcedido: Boolean,
+        debeMostrarRationale: Boolean,
+        estado: EstadoPostNotificaciones
+    ): AccionPostNotificaciones {
+        if (!debeSolicitarPermisoPostNotificaciones(sdkInt, permisoConcedido)) {
+            return AccionPostNotificaciones.NO_APLICA
+        }
+        if (estado.rechazadoPermanentemente && !debeMostrarRationale) {
+            return AccionPostNotificaciones.ABRIR_AJUSTES_NOTIFICACIONES_APP
+        }
+        return AccionPostNotificaciones.SOLICITAR_DIALOGO
+    }
+
+    /**
+     * Actualiza el contador y estado de rechazo permanente tras `onRequestPermissionsResult`.
+     */
+    fun registrarResultadoPostNotificaciones(
+        concedido: Boolean,
+        huboRespuestaExplicita: Boolean,
+        debeMostrarRationaleDespues: Boolean,
+        estadoPrevio: EstadoPostNotificaciones
+    ): EstadoPostNotificaciones {
+        if (concedido) {
+            return EstadoPostNotificaciones(denegaciones = 0, rechazadoPermanentemente = false)
+        }
+        if (!huboRespuestaExplicita) {
+            return estadoPrevio
+        }
+        val nuevasDenegaciones = estadoPrevio.denegaciones + 1
+        val permanente = !debeMostrarRationaleDespues && estadoPrevio.denegaciones >= 1
+        return EstadoPostNotificaciones(
+            denegaciones = nuevasDenegaciones,
+            rechazadoPermanentemente = permanente
+        )
+    }
 
     /**
      * Indica si `startForeground` debe recibir explicitamente `foregroundServiceType`.

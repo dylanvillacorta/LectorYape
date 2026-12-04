@@ -32,10 +32,12 @@ class ComprobadorPermisosTest {
 
     @Test
     fun detectaPostNotificationsSoloDesdeApi33() {
-        val api32 = ComprobadorPermisos.evaluarFaltantes(
-            estadoCompleto(sdkInt = 32).copy(permisoPostNotificaciones = false)
-        )
-        assertTrue(api32.isEmpty())
+        for (sdk in 26..32) {
+            val sinPermiso = ComprobadorPermisos.evaluarFaltantes(
+                estadoCompleto(sdkInt = sdk).copy(permisoPostNotificaciones = false)
+            )
+            assertTrue("API $sdk no debe exigir POST_NOTIFICATIONS", sinPermiso.isEmpty())
+        }
 
         val api33 = ComprobadorPermisos.evaluarFaltantes(
             estadoCompleto(sdkInt = 33).copy(permisoPostNotificaciones = false)
