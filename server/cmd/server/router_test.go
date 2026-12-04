@@ -11,6 +11,7 @@ import (
 
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
+	"github.com/dylanvillacorta/lectoryape/server/internal/shared/middleware"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/response"
 	"github.com/stretchr/testify/assert"
@@ -34,7 +35,7 @@ func assertProblem(t *testing.T, rec *httptest.ResponseRecorder, expectedStatus 
 	t.Helper()
 	assert.Equal(t, expectedStatus, rec.Code)
 	assert.Equal(t, "application/problem+json", rec.Header().Get("Content-Type"))
-	assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"))
+	assert.Equal(t, []string{"no-store"}, rec.Header().Values("Cache-Control"))
 
 	var prob response.Problem
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &prob))
@@ -123,4 +124,17 @@ func TestHealthEndpoint_Integration(t *testing.T) {
 	router.ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, []string{"no-store"}, rec.Header().Values("Cache-Control"))
+}
+
+func TestRouter_CacheControlNoStoreEn500(t *testing.T) {
+	h := middleware.CacheControlNoStore(middleware.RecoverPanic(nil)(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		panic("fallo simulado")
+	})))
+
+	req := httptest.NewRequest(http.MethodGet, "/health", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	assertProblem(t, rec, http.StatusInternalServerError)
 }

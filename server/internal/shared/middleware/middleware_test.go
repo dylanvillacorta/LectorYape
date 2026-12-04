@@ -74,12 +74,20 @@ func TestOpenAPIValidator_Auth(t *testing.T) {
 		assertProblemResponse(t, rec, http.StatusUnauthorized)
 	})
 
-	t.Run("prefijo Bearer vacío responde 401", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/v1/estado", nil)
-		req.Header.Set("Authorization", "Bearer   ")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		assertProblemResponse(t, rec, http.StatusUnauthorized)
+	t.Run("prefijo Bearer vacío o sin token responde 401", func(t *testing.T) {
+		for _, authHeader := range []string{
+			"",
+			"Bearer",
+			"Bearer ",
+			"Bearer   ",
+			"Bearer \t\n",
+		} {
+			req := httptest.NewRequest(http.MethodGet, "/v1/estado", nil)
+			req.Header.Set("Authorization", authHeader)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			assertProblemResponse(t, rec, http.StatusUnauthorized)
+		}
 	})
 
 	t.Run("token inválido responde 401", func(t *testing.T) {
@@ -90,12 +98,20 @@ func TestOpenAPIValidator_Auth(t *testing.T) {
 		assertProblemResponse(t, rec, http.StatusUnauthorized)
 	})
 
-	t.Run("token de distinta longitud o prefijo igual responde 401", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodGet, "/v1/pagos", nil)
-		req.Header.Set("Authorization", "Bearer "+testTokenLectura+"extra")
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
-		assertProblemResponse(t, rec, http.StatusUnauthorized)
+	t.Run("token de distinta longitud, prefijo o misma longitud con 1 byte distinto responde 401", func(t *testing.T) {
+		sameLenDiff := testTokenLectura[:len(testTokenLectura)-1] + "X"
+		for _, badToken := range []string{
+			testTokenLectura + "extra",
+			testTokenLectura[:len(testTokenLectura)-1],
+			sameLenDiff,
+			"x",
+		} {
+			req := httptest.NewRequest(http.MethodGet, "/v1/pagos", nil)
+			req.Header.Set("Authorization", "Bearer "+badToken)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			assertProblemResponse(t, rec, http.StatusUnauthorized)
+		}
 	})
 
 	t.Run("token de lectura en POST /v1/pagos responde 403", func(t *testing.T) {

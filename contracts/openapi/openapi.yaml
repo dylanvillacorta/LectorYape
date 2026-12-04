@@ -362,6 +362,7 @@ components:
           description: Identificador UUID del dispositivo Android.
         notif_key:
           type: string
+          minLength: 1
           description: Clave de la notificación reportada por Android.
         post_time:
           type: integer
