@@ -2,7 +2,7 @@ package middleware
 
 import (
 	"context"
-	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"errors"
 	"log/slog"
@@ -23,6 +23,14 @@ var (
 	errForbidden        = errors.New("prohibido")
 	registerFormatsOnce sync.Once
 )
+
+// CacheControlNoStore establece la cabecera Cache-Control: no-store en todas las respuestas HTTP.
+func CacheControlNoStore(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next.ServeHTTP(w, r)
+	})
+}
 
 // RecoverPanic recupera panics en handlers HTTP y responde 500 RFC 7807 sin exponer detalles internos.
 func RecoverPanic(logger *slog.Logger) func(http.Handler) http.Handler {
@@ -164,9 +172,9 @@ func constantTimeEqual(a, b string) bool {
 	if a == "" || b == "" {
 		return false
 	}
-	// Hash SHA-256 para comparar siempre 32 bytes sin filtrar diferencias de longitud por tiempo.
-	sumA := sha256.Sum256([]byte(a))
-	sumB := sha256.Sum256([]byte(b))
+	// Hash SHA-512 para comparar siempre 64 bytes sin filtrar diferencias de longitud por tiempo.
+	sumA := sha512.Sum512([]byte(a))
+	sumB := sha512.Sum512([]byte(b))
 	hashMatch := subtle.ConstantTimeCompare(sumA[:], sumB[:])
 	lenMatch := subtle.ConstantTimeEq(int32(len(a)), int32(len(b)))
 	return (hashMatch & lenMatch) == 1

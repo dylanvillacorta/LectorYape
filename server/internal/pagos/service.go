@@ -2,6 +2,9 @@ package pagos
 
 import (
 	"context"
+	"crypto/sha512"
+	"crypto/subtle"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"time"
@@ -22,6 +25,8 @@ const (
 )
 
 var (
+	// ErrClaveInvalida indica que la clave de idempotencia no coincide con el SHA-512 esperado.
+	ErrClaveInvalida = errors.New("la clave de idempotencia no coincide con el SHA-512 de device_id|notif_key|post_time")
 	// ErrMontoInvalido indica que el monto proporcionado no es un decimal positivo válido.
 	ErrMontoInvalido = errors.New("el campo monto debe tener formato decimal con 2 decimales y ser mayor que 0")
 	// ErrMontoExcedeMaximo indica que el monto supera la capacidad de NUMERIC(12,2) (9999999999.99).
@@ -30,6 +35,13 @@ var (
 	maxMonto                   = decimal.New(999999999999, -2)
 	errClaveDuplicadaEnCarrera = errors.New("clave de idempotencia ya insertada")
 )
+
+// CalcularClave calcula SHA-512(device_id + "|" + notif_key + "|" + post_time) en hexadecimal minúsculas.
+func CalcularClave(deviceID, notifKey string, postTime int64) string {
+	payload := fmt.Sprintf("%s|%s|%d", deviceID, notifKey, postTime)
+	sum := sha512.Sum512([]byte(payload))
+	return hex.EncodeToString(sum[:])
+}
 
 // Service encapsula la lógica de persistencia y consulta secuencial de pagos.
 type Service struct {
@@ -52,12 +64,19 @@ type RegistrarPagoInput struct {
 	PagadoEn   time.Time
 	Remitente  *string
 	Monto      *string
+	Codigo     *string
+	Esquema    api.EsquemaPago
 	TextoCrudo string
 }
 
 // RegistrarPago inserta un pago nuevo asignándole el siguiente seq sin saltos,
 // o devuelve el seq existente si la clave de idempotencia ya fue registrada.
 func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (api.ResultadoPago, error) {
+	expectedClave := CalcularClave(input.DeviceID, input.NotifKey, input.PostTime)
+	if subtle.ConstantTimeCompare([]byte(input.Clave), []byte(expectedClave)) != 1 {
+		return api.ResultadoPago{}, ErrClaveInvalida
+	}
+
 	var montoDec *decimal.Decimal
 	if input.Monto != nil {
 		d, err := decimal.NewFromString(*input.Monto)
@@ -106,12 +125,17 @@ func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (
 		}
 
 		// 4. Insertar el pago con el seq asignado.
+		esquema := string(input.Esquema)
+		if esquema == "" {
+			esquema = string(api.PAQUETESINESQUEMA)
+		}
 		create := tx.Pago.Create().
 			SetID(sec.Ultimo).
 			SetIdempotencyKey(input.Clave).
 			SetDeviceID(input.DeviceID).
 			SetNotifKey(input.NotifKey).
 			SetPostTime(input.PostTime).
+			SetEsquema(esquema).
 			SetPagadoEn(input.PagadoEn).
 			SetTextoCrudo(input.TextoCrudo)
 
@@ -120,6 +144,9 @@ func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (
 		}
 		if montoDec != nil {
 			create.SetMonto(*montoDec)
+		}
+		if input.Codigo != nil {
+			create.SetCodigo(*input.Codigo)
 		}
 
 		if _, err := create.Save(ctx); err != nil {
@@ -209,6 +236,8 @@ func (s *Service) ListarPagos(ctx context.Context, desde int64, limite int32) (a
 			PostTime:   row.PostTime,
 			Remitente:  row.Remitente,
 			Monto:      montoStr,
+			Codigo:     row.Codigo,
+			Esquema:    api.EsquemaPago(row.Esquema),
 			PagadoEn:   row.PagadoEn,
 			RecibidoEn: row.RecibidoEn,
 			TextoCrudo: row.TextoCrudo,

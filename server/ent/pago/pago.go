@@ -25,6 +25,10 @@ const (
 	FieldRemitente = "remitente"
 	// FieldMonto holds the string denoting the monto field in the database.
 	FieldMonto = "monto"
+	// FieldCodigo holds the string denoting the codigo field in the database.
+	FieldCodigo = "codigo"
+	// FieldEsquema holds the string denoting the esquema field in the database.
+	FieldEsquema = "esquema"
 	// FieldPagadoEn holds the string denoting the pagado_en field in the database.
 	FieldPagadoEn = "pagado_en"
 	// FieldRecibidoEn holds the string denoting the recibido_en field in the database.
@@ -44,6 +48,8 @@ var Columns = []string{
 	FieldPostTime,
 	FieldRemitente,
 	FieldMonto,
+	FieldCodigo,
+	FieldEsquema,
 	FieldPagadoEn,
 	FieldRecibidoEn,
 	FieldTextoCrudo,
@@ -68,6 +74,10 @@ var (
 	NotifKeyValidator func(string) error
 	// PostTimeValidator is a validator for the "post_time" field. It is called by the builders before save.
 	PostTimeValidator func(int64) error
+	// DefaultEsquema holds the default value on creation for the "esquema" field.
+	DefaultEsquema string
+	// EsquemaValidator is a validator for the "esquema" field. It is called by the builders before save.
+	EsquemaValidator func(string) error
 	// DefaultRecibidoEn holds the default value on creation for the "recibido_en" field.
 	DefaultRecibidoEn func() time.Time
 )
@@ -108,6 +118,16 @@ func ByRemitente(opts ...sql.OrderTermOption) OrderOption {
 // ByMonto orders the results by the monto field.
 func ByMonto(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldMonto, opts...).ToFunc()
+}
+
+// ByCodigo orders the results by the codigo field.
+func ByCodigo(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldCodigo, opts...).ToFunc()
+}
+
+// ByEsquema orders the results by the esquema field.
+func ByEsquema(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldEsquema, opts...).ToFunc()
 }
 
 // ByPagadoEn orders the results by the pagado_en field.

@@ -73,6 +73,34 @@ func (_c *PagoCreate) SetNillableMonto(v *decimal.Decimal) *PagoCreate {
 	return _c
 }
 
+// SetCodigo sets the "codigo" field.
+func (_c *PagoCreate) SetCodigo(v string) *PagoCreate {
+	_c.mutation.SetCodigo(v)
+	return _c
+}
+
+// SetNillableCodigo sets the "codigo" field if the given value is not nil.
+func (_c *PagoCreate) SetNillableCodigo(v *string) *PagoCreate {
+	if v != nil {
+		_c.SetCodigo(*v)
+	}
+	return _c
+}
+
+// SetEsquema sets the "esquema" field.
+func (_c *PagoCreate) SetEsquema(v string) *PagoCreate {
+	_c.mutation.SetEsquema(v)
+	return _c
+}
+
+// SetNillableEsquema sets the "esquema" field if the given value is not nil.
+func (_c *PagoCreate) SetNillableEsquema(v *string) *PagoCreate {
+	if v != nil {
+		_c.SetEsquema(*v)
+	}
+	return _c
+}
+
 // SetPagadoEn sets the "pagado_en" field.
 func (_c *PagoCreate) SetPagadoEn(v time.Time) *PagoCreate {
 	_c.mutation.SetPagadoEn(v)
@@ -140,6 +168,10 @@ func (_c *PagoCreate) ExecX(ctx context.Context) {
 
 // defaults sets the default values of the builder before save.
 func (_c *PagoCreate) defaults() {
+	if _, ok := _c.mutation.Esquema(); !ok {
+		v := pago.DefaultEsquema
+		_c.mutation.SetEsquema(v)
+	}
 	if _, ok := _c.mutation.RecibidoEn(); !ok {
 		v := pago.DefaultRecibidoEn()
 		_c.mutation.SetRecibidoEn(v)
@@ -178,6 +210,14 @@ func (_c *PagoCreate) check() error {
 	if v, ok := _c.mutation.PostTime(); ok {
 		if err := pago.PostTimeValidator(v); err != nil {
 			return &ValidationError{Name: "post_time", err: fmt.Errorf(`ent: validator failed for field "Pago.post_time": %w`, err)}
+		}
+	}
+	if _, ok := _c.mutation.Esquema(); !ok {
+		return &ValidationError{Name: "esquema", err: errors.New(`ent: missing required field "Pago.esquema"`)}
+	}
+	if v, ok := _c.mutation.Esquema(); ok {
+		if err := pago.EsquemaValidator(v); err != nil {
+			return &ValidationError{Name: "esquema", err: fmt.Errorf(`ent: validator failed for field "Pago.esquema": %w`, err)}
 		}
 	}
 	if _, ok := _c.mutation.PagadoEn(); !ok {
@@ -244,6 +284,14 @@ func (_c *PagoCreate) createSpec() (*Pago, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Monto(); ok {
 		_spec.SetField(pago.FieldMonto, field.TypeOther, value)
 		_node.Monto = &value
+	}
+	if value, ok := _c.mutation.Codigo(); ok {
+		_spec.SetField(pago.FieldCodigo, field.TypeString, value)
+		_node.Codigo = &value
+	}
+	if value, ok := _c.mutation.Esquema(); ok {
+		_spec.SetField(pago.FieldEsquema, field.TypeString, value)
+		_node.Esquema = value
 	}
 	if value, ok := _c.mutation.PagadoEn(); ok {
 		_spec.SetField(pago.FieldPagadoEn, field.TypeTime, value)

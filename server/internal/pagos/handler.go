@@ -32,19 +32,31 @@ func (h *Handler) RegistrarPago(ctx context.Context, req api.RegistrarPagoReques
 		PagadoEn:   req.Body.PagadoEn,
 		Remitente:  req.Body.Remitente,
 		Monto:      req.Body.Monto,
+		Codigo:     req.Body.Codigo,
+		Esquema:    req.Body.Esquema,
 		TextoCrudo: req.Body.TextoCrudo,
 	})
 	if err != nil {
-		if errors.Is(err, ErrMontoInvalido) || errors.Is(err, ErrMontoExcedeMaximo) {
+		if errors.Is(err, ErrClaveInvalida) || errors.Is(err, ErrMontoInvalido) || errors.Is(err, ErrMontoExcedeMaximo) {
 			return badRequestRegistrar(err.Error()), nil
 		}
 		return nil, err
 	}
 
 	if res.Duplicado {
-		return api.RegistrarPago200JSONResponse(res), nil
+		return api.RegistrarPago200JSONResponse{
+			Body: res,
+			Headers: api.RegistrarPago200ResponseHeaders{
+				CacheControl: "no-store",
+			},
+		}, nil
 	}
-	return api.RegistrarPago201JSONResponse(res), nil
+	return api.RegistrarPago201JSONResponse{
+		Body: res,
+		Headers: api.RegistrarPago201ResponseHeaders{
+			CacheControl: "no-store",
+		},
+	}, nil
 }
 
 // ListarPagos lista pagos posteriores a un cursor de secuencia.
@@ -71,16 +83,26 @@ func (h *Handler) ListarPagos(ctx context.Context, req api.ListarPagosRequestObj
 		return nil, err
 	}
 
-	return api.ListarPagos200JSONResponse(pagina), nil
+	return api.ListarPagos200JSONResponse{
+		Body: pagina,
+		Headers: api.ListarPagos200ResponseHeaders{
+			CacheControl: "no-store",
+		},
+	}, nil
 }
 
 func badRequestRegistrar(detail string) api.RegistrarPago400ApplicationProblemPlusJSONResponse {
 	return api.RegistrarPago400ApplicationProblemPlusJSONResponse{
 		SolicitudInvalidaApplicationProblemPlusJSONResponse: api.SolicitudInvalidaApplicationProblemPlusJSONResponse{
-			Type:   "about:blank",
-			Title:  "Solicitud inválida",
-			Status: http.StatusBadRequest,
-			Detail: detail,
+			Body: api.Problema{
+				Type:   "about:blank",
+				Title:  "Solicitud inválida",
+				Status: http.StatusBadRequest,
+				Detail: detail,
+			},
+			Headers: api.SolicitudInvalidaResponseHeaders{
+				CacheControl: "no-store",
+			},
 		},
 	}
 }
@@ -88,10 +110,15 @@ func badRequestRegistrar(detail string) api.RegistrarPago400ApplicationProblemPl
 func badRequestListar(detail string) api.ListarPagos400ApplicationProblemPlusJSONResponse {
 	return api.ListarPagos400ApplicationProblemPlusJSONResponse{
 		SolicitudInvalidaApplicationProblemPlusJSONResponse: api.SolicitudInvalidaApplicationProblemPlusJSONResponse{
-			Type:   "about:blank",
-			Title:  "Solicitud inválida",
-			Status: http.StatusBadRequest,
-			Detail: detail,
+			Body: api.Problema{
+				Type:   "about:blank",
+				Title:  "Solicitud inválida",
+				Status: http.StatusBadRequest,
+				Detail: detail,
+			},
+			Headers: api.SolicitudInvalidaResponseHeaders{
+				CacheControl: "no-store",
+			},
 		},
 	}
 }

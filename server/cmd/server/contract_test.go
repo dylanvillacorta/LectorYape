@@ -39,11 +39,12 @@ func TestOpenAPIContract(t *testing.T) {
 					statusCode, convErr := strconv.Atoi(statusStr)
 					require.NoError(t, convErr, "código de estado inválido: %s", statusStr)
 
+					require.NotNil(t, respRef.Value)
+					assert.Contains(t, respRef.Value.Headers, "Cache-Control", "respuesta %s debe documentar cabecera Cache-Control", statusStr)
 					if statusCode >= 200 && statusCode < 300 {
 						has2xx = true
 					}
 					if statusCode >= 400 {
-						require.NotNil(t, respRef.Value)
 						mediaType, ok := respRef.Value.Content["application/problem+json"]
 						assert.True(t, ok, "respuesta de error %s debe usar application/problem+json", statusStr)
 						if ok && mediaType.Schema != nil && mediaType.Schema.Value != nil {

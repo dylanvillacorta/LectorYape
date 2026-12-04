@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,15 +20,19 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const validPagoClave = "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145"
+
 const validPagoJSON = `{
-	"clave": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+	"clave": "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145",
 	"device_id": "550e8400-e29b-41d4-a716-446655440000",
 	"notif_key": "0|com.bcp.innovacxion.yapeapp|1001|null|10234",
 	"post_time": 1732633500000,
 	"pagado_en": "2026-11-26T10:05:00-05:00",
 	"remitente": "Juan Perez",
 	"monto": "25.00",
-	"texto_crudo": "Yape! Juan Perez te envió un pago por S/ 25.00"
+	"codigo": "482",
+	"esquema": "YAPE_PAGO_CON_CODIGO_V1",
+	"texto_crudo": "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482"
 }`
 
 func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
@@ -98,7 +103,7 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}`,
+			body:           `{"clave":"` + validPagoClave + `"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -106,15 +111,135 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":"no-es-numero","pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"txt"}`,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":"no-es-numero","pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
-			name:           "POST con clave no 64 hex responde 400",
+			name:           "POST con clave corta responde 400",
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"abc123","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"txt"}`,
+			body:           `{"clave":"abc123","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con clave de 64 hex (SHA-256) responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con clave SHA-512 en mayúsculas responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + strings.ToUpper(validPagoClave) + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con device_id en mayúsculas y clave sobre mayúsculas responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           fmt.Sprintf(`{"clave":%q,"device_id":"550E8400-E29B-41D4-A716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`, pagos.CalcularClave("550E8400-E29B-41D4-A716-446655440000", "k1", 1732633500000)),
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con clave SHA-512 que no coincide responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"otra-notif-key","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con codigo vacío responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","codigo":"","esquema":"YAPE_PAGO_CON_CODIGO_V1","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con codigo de 2 dígitos responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","codigo":"12","esquema":"YAPE_PAGO_CON_CODIGO_V1","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con codigo de 4 dígitos responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","codigo":"1234","esquema":"YAPE_PAGO_CON_CODIGO_V1","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con codigo con letras responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","codigo":"12a","esquema":"YAPE_PAGO_CON_CODIGO_V1","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST sin esquema responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con esquema fuera del enum responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"ESQUEMA_DESCONOCIDO","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con esquema en minúsculas responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"yape_pago_con_codigo_v1","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con esquema nulo responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":null,"texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con esquema vacío responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"","texto_crudo":"txt"}`,
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con notif_key vacío responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           fmt.Sprintf(`{"clave":%q,"device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`, pagos.CalcularClave("550e8400-e29b-41d4-a716-446655440000", "", 1732633500000)),
+			expectedStatus: http.StatusBadRequest,
+		},
+		{
+			name:           "POST con post_time negativo responde 400",
+			method:         http.MethodPost,
+			target:         "/v1/pagos",
+			token:          handlerTestTokenApp,
+			body:           fmt.Sprintf(`{"clave":%q,"device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":-1,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`, pagos.CalcularClave("550e8400-e29b-41d4-a716-446655440000", "k1", -1)),
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -122,7 +247,7 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"25.5","texto_crudo":"txt"}`,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"25.5","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -130,7 +255,7 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"0.00","texto_crudo":"txt"}`,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"0.00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -138,7 +263,7 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"-10.00","texto_crudo":"txt"}`,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"-10.00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -146,7 +271,7 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"10000000000.00","texto_crudo":"txt"}`,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"10000000000.00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -154,7 +279,7 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"99999999999999999999.99","texto_crudo":"txt"}`,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","monto":"99999999999999999999.99","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -162,7 +287,7 @@ func TestPagosAPI_ValidacionYAutenticacion(t *testing.T) {
 			method:         http.MethodPost,
 			target:         "/v1/pagos",
 			token:          handlerTestTokenApp,
-			body:           `{"clave":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"k1","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","texto_crudo":"txt","extra":"no-permitido"}`,
+			body:           `{"clave":"` + validPagoClave + `","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"pagado_en":"2026-11-26T10:05:00-05:00","esquema":"PAQUETE_SIN_ESQUEMA","texto_crudo":"txt","extra":"no-permitido"}`,
 			expectedStatus: http.StatusBadRequest,
 		},
 		{
@@ -255,43 +380,67 @@ func TestPagosAPI_FlujoCompleto_Integration(t *testing.T) {
 	router.ServeHTTP(rec1, req1)
 
 	require.Equal(t, http.StatusCreated, rec1.Code)
+	assert.Equal(t, "no-store", rec1.Header().Get("Cache-Control"))
 	var res1 api.ResultadoPago
 	require.NoError(t, json.Unmarshal(rec1.Body.Bytes(), &res1))
 	assert.Equal(t, int64(1), res1.Seq)
 	assert.False(t, res1.Duplicado)
 
-	// 2. Misma clave con datos distintos -> 200 {seq: 1, duplicado: true} sin modificar nada
-	pagoMismaClaveDistintosDatos := `{
-		"clave": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-		"device_id": "550e8400-e29b-41d4-a716-446655440000",
-		"notif_key": "otro-notif-key",
-		"post_time": 1732633999000,
-		"pagado_en": "2026-11-26T11:00:00-05:00",
-		"remitente": "Otro Remitente",
-		"monto": "99.99",
-		"texto_crudo": "Otro texto"
-	}`
-	reqDup := httptest.NewRequest(http.MethodPost, "/v1/pagos", bytes.NewBufferString(pagoMismaClaveDistintosDatos))
-	reqDup.Header.Set("Authorization", "Bearer "+handlerTestTokenApp)
-	reqDup.Header.Set("Content-Type", "application/json")
-	recDup := httptest.NewRecorder()
-	router.ServeHTTP(recDup, reqDup)
+	// 2. Reenvío duplicado con la misma clave pero codigo, esquema, remitente, monto y texto distintos -> 200 {seq: 1, duplicado: true} sin modificar la fila
+	for _, dupBody := range []string{
+		validPagoJSON,
+		`{
+			"clave": "` + validPagoClave + `",
+			"device_id": "550e8400-e29b-41d4-a716-446655440000",
+			"notif_key": "0|com.bcp.innovacxion.yapeapp|1001|null|10234",
+			"post_time": 1732633500000,
+			"pagado_en": "2026-11-26T11:00:00-05:00",
+			"remitente": "Otro Remitente",
+			"monto": "99.99",
+			"codigo": "999",
+			"esquema": "YAPE_PAGO_OTRA_BILLETERA_V1",
+			"texto_crudo": "Otro texto distinto"
+		}`,
+		`{
+			"clave": "` + validPagoClave + `",
+			"device_id": "550e8400-e29b-41d4-a716-446655440000",
+			"notif_key": "0|com.bcp.innovacxion.yapeapp|1001|null|10234",
+			"post_time": 1732633500000,
+			"pagado_en": "2026-11-26T11:05:00-05:00",
+			"codigo": null,
+			"esquema": "PAQUETE_SIN_ESQUEMA",
+			"texto_crudo": "Sin codigo"
+		}`,
+	} {
+		reqDup := httptest.NewRequest(http.MethodPost, "/v1/pagos", bytes.NewBufferString(dupBody))
+		reqDup.Header.Set("Authorization", "Bearer "+handlerTestTokenApp)
+		reqDup.Header.Set("Content-Type", "application/json")
+		recDup := httptest.NewRecorder()
+		router.ServeHTTP(recDup, reqDup)
 
-	require.Equal(t, http.StatusOK, recDup.Code)
-	var resDup api.ResultadoPago
-	require.NoError(t, json.Unmarshal(recDup.Body.Bytes(), &resDup))
-	assert.Equal(t, int64(1), resDup.Seq)
-	assert.True(t, resDup.Duplicado)
+		require.Equal(t, http.StatusOK, recDup.Code)
+		assert.Equal(t, "no-store", recDup.Header().Get("Cache-Control"))
+		var resDup api.ResultadoPago
+		require.NoError(t, json.Unmarshal(recDup.Body.Bytes(), &resDup))
+		assert.Equal(t, int64(1), resDup.Seq)
+		assert.True(t, resDup.Duplicado)
+	}
 
-	// 3. Segundo pago sin monto ni remitente -> 201 {seq: 2, duplicado: false}
-	pagoSinOpcionales := `{
-		"clave": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	var countAfterDup int
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM pagos`).Scan(&countAfterDup))
+	assert.Equal(t, 1, countAfterDup)
+
+	// 3. Segundo pago sin monto, remitente ni codigo -> 201 {seq: 2, duplicado: false}
+	clave2 := pagos.CalcularClave("550e8400-e29b-41d4-a716-446655440000", "k2", 1732633600000)
+	pagoSinOpcionales := fmt.Sprintf(`{
+		"clave": %q,
 		"device_id": "550e8400-e29b-41d4-a716-446655440000",
 		"notif_key": "k2",
 		"post_time": 1732633600000,
 		"pagado_en": "2026-11-26T10:06:00-05:00",
+		"esquema": "PAQUETE_SIN_ESQUEMA",
 		"texto_crudo": "Notificacion sin monto"
-	}`
+	}`, clave2)
 	req2 := httptest.NewRequest(http.MethodPost, "/v1/pagos", bytes.NewBufferString(pagoSinOpcionales))
 	req2.Header.Set("Authorization", "Bearer "+handlerTestTokenApp)
 	req2.Header.Set("Content-Type", "application/json")
@@ -311,18 +460,22 @@ func TestPagosAPI_FlujoCompleto_Integration(t *testing.T) {
 	router.ServeHTTP(recGet1, reqGet1)
 
 	require.Equal(t, http.StatusOK, recGet1.Code)
+	assert.Equal(t, "no-store", recGet1.Header().Get("Cache-Control"))
 	var page1 api.PaginaPagos
 	require.NoError(t, json.Unmarshal(recGet1.Body.Bytes(), &page1))
 	require.Len(t, page1.Pagos, 1)
 	assert.Equal(t, int64(1), page1.Pagos[0].Seq)
-	assert.Equal(t, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", page1.Pagos[0].Clave)
+	assert.Equal(t, validPagoClave, page1.Pagos[0].Clave)
 	assert.Equal(t, "0|com.bcp.innovacxion.yapeapp|1001|null|10234", page1.Pagos[0].NotifKey)
 	assert.Equal(t, int64(1732633500000), page1.Pagos[0].PostTime)
-	assert.Equal(t, "Yape! Juan Perez te envió un pago por S/ 25.00", page1.Pagos[0].TextoCrudo)
+	assert.Equal(t, "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482", page1.Pagos[0].TextoCrudo)
 	require.NotNil(t, page1.Pagos[0].Remitente)
 	assert.Equal(t, "Juan Perez", *page1.Pagos[0].Remitente)
 	require.NotNil(t, page1.Pagos[0].Monto)
 	assert.Equal(t, "25.00", *page1.Pagos[0].Monto)
+	require.NotNil(t, page1.Pagos[0].Codigo)
+	assert.Equal(t, "482", *page1.Pagos[0].Codigo)
+	assert.Equal(t, api.YAPEPAGOCONCODIGOV1, page1.Pagos[0].Esquema)
 	assert.False(t, page1.Pagos[0].PagadoEn.IsZero())
 	assert.False(t, page1.Pagos[0].RecibidoEn.IsZero())
 	assert.Equal(t, int64(1), page1.Siguiente)
@@ -357,6 +510,8 @@ func TestPagosAPI_FlujoCompleto_Integration(t *testing.T) {
 	assert.Equal(t, int64(2), page2.Pagos[0].Seq)
 	assert.Nil(t, page2.Pagos[0].Monto)
 	assert.Nil(t, page2.Pagos[0].Remitente)
+	assert.Nil(t, page2.Pagos[0].Codigo)
+	assert.Equal(t, api.PAQUETESINESQUEMA, page2.Pagos[0].Esquema)
 	assert.Equal(t, int64(2), page2.Siguiente)
 	assert.False(t, page2.HayMas)
 
@@ -374,15 +529,17 @@ func TestPagosAPI_FlujoCompleto_Integration(t *testing.T) {
 	assert.False(t, page3.HayMas)
 
 	// 7. Monto máximo permitido por NUMERIC(12,2) ("9999999999.99") -> 201 {seq: 3}
-	pagoMontoMax := `{
-		"clave": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+	claveMax := pagos.CalcularClave("550e8400-e29b-41d4-a716-446655440000", "k3", 1732633700000)
+	pagoMontoMax := fmt.Sprintf(`{
+		"clave": %q,
 		"device_id": "550e8400-e29b-41d4-a716-446655440000",
 		"notif_key": "k3",
 		"post_time": 1732633700000,
 		"pagado_en": "2026-11-26T10:07:00-05:00",
 		"monto": "9999999999.99",
+		"esquema": "YAPE_PAGO_OTRA_BILLETERA_V1",
 		"texto_crudo": "Pago monto maximo"
-	}`
+	}`, claveMax)
 	reqMax := httptest.NewRequest(http.MethodPost, "/v1/pagos", bytes.NewBufferString(pagoMontoMax))
 	reqMax.Header.Set("Authorization", "Bearer "+handlerTestTokenApp)
 	reqMax.Header.Set("Content-Type", "application/json")
@@ -393,6 +550,51 @@ func TestPagosAPI_FlujoCompleto_Integration(t *testing.T) {
 	var resMax api.ResultadoPago
 	require.NoError(t, json.Unmarshal(recMax.Body.Bytes(), &resMax))
 	assert.Equal(t, int64(3), resMax.Seq)
+
+	// 8. Pago con codigo explícitamente null, post_time=0 y notif_key con Unicode y separador | dentro -> 201 {seq: 4}
+	unicodeNotifKey := "0|com.bcp.innovacxion.yapeapp|1001|José|ñandú|💰|10234"
+	claveUnicode := pagos.CalcularClave("550e8400-e29b-41d4-a716-446655440000", unicodeNotifKey, 0)
+	pagoUnicode := fmt.Sprintf(`{
+		"clave": %q,
+		"device_id": "550e8400-e29b-41d4-a716-446655440000",
+		"notif_key": %q,
+		"post_time": 0,
+		"pagado_en": "2026-11-26T10:08:00-05:00",
+		"remitente": "José Ñandú",
+		"monto": "19.50",
+		"codigo": null,
+		"esquema": "YAPE_PAGO_OTRA_BILLETERA_V1",
+		"texto_crudo": "Yape! JOSÉ ÑANDÚ te envió un pago por S/ 19.5"
+	}`, claveUnicode, unicodeNotifKey)
+	reqUnicode := httptest.NewRequest(http.MethodPost, "/v1/pagos", bytes.NewBufferString(pagoUnicode))
+	reqUnicode.Header.Set("Authorization", "Bearer "+handlerTestTokenApp)
+	reqUnicode.Header.Set("Content-Type", "application/json")
+	recUnicode := httptest.NewRecorder()
+	router.ServeHTTP(recUnicode, reqUnicode)
+
+	require.Equal(t, http.StatusCreated, recUnicode.Code)
+	assert.Equal(t, "no-store", recUnicode.Header().Get("Cache-Control"))
+	var resUnicode api.ResultadoPago
+	require.NoError(t, json.Unmarshal(recUnicode.Body.Bytes(), &resUnicode))
+	assert.Equal(t, int64(4), resUnicode.Seq)
+	assert.False(t, resUnicode.Duplicado)
+
+	reqGetUnicode := httptest.NewRequest(http.MethodGet, "/v1/pagos?desde=3", nil)
+	reqGetUnicode.Header.Set("Authorization", "Bearer "+handlerTestTokenLectura)
+	recGetUnicode := httptest.NewRecorder()
+	router.ServeHTTP(recGetUnicode, reqGetUnicode)
+
+	require.Equal(t, http.StatusOK, recGetUnicode.Code)
+	assert.Contains(t, recGetUnicode.Body.String(), `"codigo":null`)
+	var pageUnicode api.PaginaPagos
+	require.NoError(t, json.Unmarshal(recGetUnicode.Body.Bytes(), &pageUnicode))
+	require.Len(t, pageUnicode.Pagos, 1)
+	assert.Equal(t, int64(4), pageUnicode.Pagos[0].Seq)
+	assert.Equal(t, claveUnicode, pageUnicode.Pagos[0].Clave)
+	assert.Equal(t, unicodeNotifKey, pageUnicode.Pagos[0].NotifKey)
+	assert.Equal(t, int64(0), pageUnicode.Pagos[0].PostTime)
+	assert.Nil(t, pageUnicode.Pagos[0].Codigo)
+	assert.Equal(t, api.YAPEPAGOOTRABILLETERAV1, pageUnicode.Pagos[0].Esquema)
 }
 
 func TestPagosAPI_PaginacionLimiteExacto_Integration(t *testing.T) {
@@ -430,13 +632,16 @@ func TestPagosAPI_PaginacionLimiteExacto_Integration(t *testing.T) {
 	svc := pagos.NewService(entClient)
 	for i := 1; i <= 100; i++ {
 		monto := "10.50"
+		notifKey := fmt.Sprintf("notif-%d", i)
+		postTime := 1732633500000 + int64(i)
 		_, err := svc.RegistrarPago(ctx, pagos.RegistrarPagoInput{
-			Clave:      fmt.Sprintf("%064x", i),
+			Clave:      pagos.CalcularClave("550e8400-e29b-41d4-a716-446655440000", notifKey, postTime),
 			DeviceID:   "550e8400-e29b-41d4-a716-446655440000",
-			NotifKey:   fmt.Sprintf("notif-%d", i),
-			PostTime:   1732633500000 + int64(i),
+			NotifKey:   notifKey,
+			PostTime:   postTime,
 			PagadoEn:   time.Date(2026, 11, 26, 10, 5, 0, 0, time.FixedZone("PET", -5*3600)),
 			Monto:      &monto,
+			Esquema:    api.YAPEPAGOOTRABILLETERAV1,
 			TextoCrudo: fmt.Sprintf("Pago %d", i),
 		})
 		require.NoError(t, err)
@@ -462,11 +667,12 @@ func TestPagosAPI_PaginacionLimiteExacto_Integration(t *testing.T) {
 
 	// Insertar pago 101 -> GET con limite=100 debe devolver hay_mas=true y siguiente=100.
 	_, err = svc.RegistrarPago(ctx, pagos.RegistrarPagoInput{
-		Clave:      fmt.Sprintf("%064x", 101),
+		Clave:      pagos.CalcularClave("550e8400-e29b-41d4-a716-446655440000", "notif-101", 1732633500101),
 		DeviceID:   "550e8400-e29b-41d4-a716-446655440000",
 		NotifKey:   "notif-101",
 		PostTime:   1732633500101,
 		PagadoEn:   time.Date(2026, 11, 26, 10, 5, 0, 0, time.FixedZone("PET", -5*3600)),
+		Esquema:    api.PAQUETESINESQUEMA,
 		TextoCrudo: "Pago 101",
 	})
 	require.NoError(t, err)
