@@ -1,4 +1,5 @@
 # Despliegue de producción de LectorYape (compatible con `docker compose` y `docker stack deploy`).
+# Red y etiquetas de Traefik las inyecta Dokploy al desplegar; el compose no publica puertos ni define redes.
 #
 # La imagen en GHCR es privada. Antes de hacer `pull` o desplegar en cada nodo,
 # inicia sesión en GHCR con un token de solo lectura (`read:packages`) que NO entra al repositorio:
@@ -13,8 +14,6 @@ services:
       TOKEN_APP: ${TOKEN_APP:?TOKEN_APP es obligatoria}
       TOKEN_LECTURA: ${TOKEN_LECTURA:?TOKEN_LECTURA es obligatoria}
       UMBRAL_EN_LINEA: ${UMBRAL_EN_LINEA:-15m}
-    networks:
-      - proxy
     healthcheck:
       test: ["CMD", "/usr/local/bin/lectoryape-server", "-healthcheck"]
       interval: 10s
@@ -32,8 +31,3 @@ services:
         reservations:
           cpus: "0.10"
           memory: 32M
-
-networks:
-  proxy:
-    external: true
-    name: ${NGINX_NETWORK:-lectoryape_proxy}
