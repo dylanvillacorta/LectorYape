@@ -6,11 +6,11 @@ que captura el teléfono. Sirve para personas y para agentes o LLM: cada secció
 
 | Dato | Valor |
 | :--- | :--- |
-| Versión de este documento | `1.0` |
+| Versión de este documento | `1.1` |
 | Versión de la API | `v1` (todas las rutas empiezan por `/v1`, salvo `/health`) |
 | Contrato | [`contracts/openapi/openapi.yaml`](../contracts/openapi/openapi.yaml), `info.version: 0.1.0` |
-| Servidor compatible | `lectoryape-server` `0.1.0` o posterior dentro de `v1` |
-| Publicación | Se escribió después de `v0.1.0` y se publica con el siguiente release. Describe la API que ya está en producción desde `v0.1.0`: no hay cambios de comportamiento. |
+| Servidor compatible | `lectoryape-server` `0.2.0` o posterior dentro de `v1` |
+| Publicación | Agrega `GET /v1/pagos/stream` (SSE en tiempo real) de forma compatible dentro de `v1`. |
 | Fuente de verdad | Si este documento y el contrato no coinciden, manda el contrato (`AGENTS.md` > contrato > `docs/`). |
 
 ## Índice
@@ -20,6 +20,7 @@ que captura el teléfono. Sirve para personas y para agentes o LLM: cada secció
 3. [Acceso: URL y token](#3-acceso-url-y-token)
 4. [Convenciones comunes](#4-convenciones-comunes)
 5. [GET /v1/pagos — leer pagos por cursor](#5-get-v1pagos--leer-pagos-por-cursor)
+   - [5A. GET /v1/pagos/stream — avisos en tiempo real (SSE)](#5a-get-v1pagosstream--avisos-en-tiempo-real-sse)
 6. [GET /v1/estado — vigilar al lector](#6-get-v1estado--vigilar-al-lector)
 7. [GET /health — salud del servidor](#7-get-health--salud-del-servidor)
 8. [Modelo de un pago](#8-modelo-de-un-pago)
@@ -37,7 +38,8 @@ que captura el teléfono. Sirve para personas y para agentes o LLM: cada secció
 El teléfono de la tienda lee cada notificación de pago de Yape y la envía al servidor. El servidor guarda cada pago una
 sola vez y le asigna un número de secuencia `seq` (1, 2, 3, …) **contiguo y sin saltos**. Un sistema consumidor:
 
-- **Lee los pagos nuevos** con `GET /v1/pagos?desde=<cursor>`, guardando solo un número: el último `seq` que procesó.
+- **Recibe pagos al instante** con `GET /v1/pagos/stream` (Server-Sent Events) o **lee los pagos nuevos** por páginas con
+  `GET /v1/pagos?desde=<cursor>`, guardando solo un número: el último `seq` que procesó.
 - **Vigila al lector** con `GET /v1/estado`: si el teléfono está en línea, si tiene pagos sin enviar y si conserva el
   permiso de notificaciones.
 
@@ -109,7 +111,7 @@ La API usa **autenticación Bearer con tokens estáticos**. Hay dos tokens y cad
 
 | Token | Variable del servidor | Quién lo usa | Abre |
 | :--- | :--- | :--- | :--- |
-| **Lectura** | `TOKEN_LECTURA` | Sistema de ventas y cualquier otro consumidor | `GET /v1/pagos`, `GET /v1/estado` |
+| **Lectura** | `TOKEN_LECTURA` | Sistema de ventas y cualquier otro consumidor | `GET /v1/pagos`, `GET /v1/pagos/stream`, `GET /v1/estado` |
 | App | `TOKEN_APP` | Solo el teléfono con LectorYape | `POST /v1/pagos`, `POST /v1/latidos` |
 
 Un consumidor **solo recibe el token de lectura**. El token de app nunca sale del teléfono y del servidor.
@@ -157,7 +159,7 @@ Rotar `TOKEN_LECTURA` no afecta al teléfono, que usa `TOKEN_APP`.
 | Montos | Texto decimal con exactamente 2 decimales (`"25.00"`), en soles. Leerlo como decimal exacto (`NUMERIC`, `Decimal`, `BigDecimal`), **nunca como `float`**. |
 | `seq` | Entero de 64 bits mayor o igual a 1. Usar `BIGINT` / `int64` / `long`; en JavaScript cabe sin pérdida en `Number` hasta 2^53. |
 | Caché | Toda respuesta lleva `Cache-Control: no-store`. No cachear respuestas en proxies ni clientes. |
-| Tiempo límite | El servidor corta peticiones de más de 15 s. Usar en el cliente un timeout de 10–15 s. |
+| Tiempo límite | El servidor corta peticiones estándar de más de 15 s (usar 10–15 s en el cliente). En `GET /v1/pagos/stream` el stream permanece abierto y envía `: ping` cada 20 s. |
 | Rutas desconocidas | `404` (ruta inexistente) y `405` (método no permitido), con cuerpo de error RFC 7807. |
 
 ## 5. GET /v1/pagos — leer pagos por cursor
@@ -221,6 +223,133 @@ Un valor fuera de rango o no numérico (`desde=-1`, `limite=0`, `limite=101`, `d
 curl -sS "https://<dominio-de-lectoryape>/v1/pagos?desde=0&limite=100" \
   -H "Authorization: Bearer $TOKEN_LECTURA"
 ```
+
+### 5A. GET /v1/pagos/stream — avisos en tiempo real (SSE)
+
+Mantiene una conexión abierta (`text/event-stream`) para entregar cada pago nuevo en el instante en que el servidor lo
+confirma, sin esperar al siguiente ciclo de polling.
+
+| | |
+| :--- | :--- |
+| Método y ruta | `GET /v1/pagos/stream` |
+| Autenticación | `Authorization: Bearer <TOKEN_LECTURA>` |
+| `operationId` | `streamPagos` |
+| Cabeceras de respuesta | `Content-Type: text/event-stream`, `Cache-Control: no-store`, `X-Accel-Buffering: no` |
+
+#### Cursor de inicio y reconexión
+
+| Origen | Tipo | Por defecto | Significado |
+| :--- | :--- | :--- | :--- |
+| Parámetro `desde` (query) | entero `≥ 0` | `0` | Último `seq` procesado. Emite pagos con `seq > cursor`. |
+| Cabecera `Last-Event-ID` | entero `≥ 0` | — | Cursor estándar de reconexión SSE. **Si vienen ambos, prevalece `Last-Event-ID`.** |
+
+Al conectar, el servidor emite primero todos los pagos pendientes con `seq > cursor` (paginando internamente de a 100
+desde la base de datos) y luego queda escuchando en vivo.
+
+#### Formato de eventos
+
+```text
+retry: 3000
+
+id: 123
+event: pago
+data: {"seq":123,"clave":"eb102d...","device_id":"550e8400-e29b-41d4-a716-446655440000","notif_key":"0|com.bcp.innovacxion.yapeapp|1001|null|10234","post_time":1732633500000,"remitente":"Juan Perez","monto":"25.00","codigo":"482","esquema":"YAPE_PAGO_CON_CODIGO_V1","pagado_en":"2026-11-26T10:05:00-05:00","recibido_en":"2026-11-26T10:05:02-05:00","texto_crudo":"Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482"}
+
+: ping
+```
+
+- `retry: 3000`: indica al cliente que espere 3 segundos antes de reconectar si la conexión se corta.
+- `id`: el `seq` del pago. Un cliente SSE estándar lo reenvía automáticamente en `Last-Event-ID` al reconectar.
+- `event`: siempre `pago`.
+- `data`: JSON del pago con el mismo esquema de [un elemento de `GET /v1/pagos`](#8-modelo-de-un-pago).
+- `: ping`: comentario de keepalive cada **20 segundos** de inactividad (no es un evento de negocio; ignorarlo).
+
+#### Errores
+
+- `400`: `desde` o `Last-Event-ID` negativo o no numérico.
+- `401`: falta token o es inválido.
+- `403`: se usó `TOKEN_APP` en lugar de `TOKEN_LECTURA`.
+- `503`: se superó el límite de streams simultáneos del servidor (por defecto 50). Reintentar con backoff o usar `GET /v1/pagos`.
+- **Error transitorio de base de datos durante un stream activo**: como la respuesta `200 text/event-stream` ya fue iniciada, si ocurre un fallo al consultar PostgreSQL mientras el stream está abierto, el servidor cierra el stream limpiamente. El cliente debe reconectar con backoff enviando `Last-Event-ID` (o `desde`) con el último `seq` procesado.
+
+#### Ejemplos de cliente
+
+Con `curl -N` (desactiva el buffering de salida):
+
+```bash
+curl -N -sS "https://<dominio-de-lectoryape>/v1/pagos/stream?desde=0" \
+  -H "Authorization: Bearer $TOKEN_LECTURA"
+```
+
+Reconectando desde el último `seq` conocido (`122`):
+
+```bash
+curl -N -sS "https://<dominio-de-lectoryape>/v1/pagos/stream" \
+  -H "Authorization: Bearer $TOKEN_LECTURA" \
+  -H "Last-Event-ID: 122"
+```
+
+Cliente mínimo en Go (biblioteca estándar):
+
+```go
+req, _ := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/v1/pagos/stream", nil)
+req.Header.Set("Authorization", "Bearer "+tokenLectura)
+req.Header.Set("Last-Event-ID", strconv.FormatInt(cursor, 10))
+
+resp, err := (&http.Client{}).Do(req) // sin Timeout global; usar ReadTimeout o deadline por lectura > 20 s
+if err != nil { /* reintentar con backoff y/o consultar GET /v1/pagos */ }
+defer resp.Body.Close()
+
+scanner := bufio.NewScanner(resp.Body)
+var eventName, dataLine string
+for scanner.Scan() {
+	line := scanner.Text()
+	if line == "" {
+		if eventName == "pago" && dataLine != "" {
+			var p Pago
+			if json.Unmarshal([]byte(dataLine), &p) == nil {
+				// En una transacción: INSERT ... ON CONFLICT (clave) DO NOTHING y cursor = p.Seq
+				cursor = p.Seq
+			}
+		}
+		eventName, dataLine = "", ""
+		continue
+	}
+	if strings.HasPrefix(line, ":") { continue } // : ping
+	if v, ok := strings.CutPrefix(line, "event:"); ok { eventName = strings.TrimSpace(v) }
+	if v, ok := strings.CutPrefix(line, "data:"); ok { dataLine = strings.TrimSpace(v) }
+}
+```
+
+#### Algoritmo recomendado (SSE + polling de respaldo)
+
+1. Al iniciar, leer `cursor` de la base local del consumidor (`lectoryape_cursor`).
+2. Abrir `GET /v1/pagos/stream` enviando `Last-Event-ID: <cursor>` (y el mismo `INSERT ... ON CONFLICT (clave) DO NOTHING`
+   en una transacción por cada evento `pago` recibido, actualizando `cursor = pago.seq`).
+3. Si el stream se corta o devuelve `503`/error temporal, reconectar con backoff (usando `Last-Event-ID: <cursor>`) y
+   ejecutar un ciclo de respaldo con `GET /v1/pagos?desde=<cursor>&limite=100` (también como respaldo periódico cada
+   30–60 s si se desea doble seguridad).
+4. Al compartir el mismo `seq` y el mismo índice único sobre `clave`, alternar entre stream y polling nunca duplica ni
+   pierde pagos.
+
+#### Nota para proxy inverso (nginx)
+
+Si delante del servidor hay un proxy nginx propio, desactivar el buffering y usar un `proxy_read_timeout` mayor que el
+keepalive de 20 s para que no corte streams inactivos:
+
+```nginx
+location /v1/pagos/stream {
+    proxy_pass http://lectoryape-server:8080;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_read_timeout 60s;
+}
+```
+
+#### Nota de infraestructura (PostgreSQL / PgBouncer)
+
+El mecanismo en tiempo real (`LISTEN`/`NOTIFY`) requiere que `DATABASE_URL` conecte directamente a PostgreSQL o a través de un pooler en **modo sesión** (*session pooling*). Si se usa un pooler en **modo transacción** (como PgBouncer en *transaction mode*), los avisos `NOTIFY` no llegan al oyente y solo queda activo el respaldo periódico de consulta cada **15 segundos**.
 
 ## 6. GET /v1/estado — vigilar al lector
 
@@ -491,8 +620,9 @@ ordenar por `pagado_en`.
 **¿Cada cuánto consultar?** `GET /v1/pagos` cada 5–10 s es suficiente (una petición trae hasta 100 pagos completos).
 `GET /v1/estado` cada 1–5 min basta, ya que el latido llega cada 5 min.
 
-**¿Hay webhooks o notificaciones push?** No en `v1`: el consumo es por consulta (polling). Si se agregan, serán
-opcionales y no cambiarán estos endpoints.
+**¿Hay webhooks o notificaciones push?** Sí, en tiempo real mediante **Server-Sent Events (SSE)** en
+[`GET /v1/pagos/stream`](#5a-get-v1pagosstream--avisos-en-tiempo-real-sse) usando el mismo `TOKEN_LECTURA` y
+`Last-Event-ID`. Webhooks salientes y WebSocket siguen fuera de alcance en `v1`.
 
 **¿Hay límite de peticiones (rate limit)?** El servidor no aplica uno hoy. Respetar las frecuencias anteriores.
 
@@ -524,6 +654,8 @@ auth:
 endpoints_consumidor:
   - GET /v1/pagos?desde=<int64 >=0, def 0>&limite=<1..100, def 100>
       -> 200 {pagos: Pago[], siguiente: int64, hay_mas: bool}
+  - GET /v1/pagos/stream?desde=<int64 >=0, def 0>  (o cabecera Last-Event-ID, gana Last-Event-ID)
+      -> 200 text/event-stream (retry: 3000, event: pago + data: Pago JSON, : ping cada 20 s) | 503 si supera MAX_STREAMS_SSE
   - GET /v1/estado
       -> 200 {ultimo_seq, umbral_en_linea_segundos, dispositivos: [{device_id, en_linea, ultimo_latido_en, version_app, pendientes, permiso_notificaciones}]}
   - GET /health (sin token) -> 200 {status: ok} | 503
@@ -572,3 +704,4 @@ Checklist para un agente que implementa un consumidor:
 | Documento | Fecha | API / contrato | Servidor | Cambios |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0` | 2026-12-07 | `v1` / `0.1.0` | `≥ 0.1.0` | Primera versión de la guía para consumidores. Describe la API publicada en `v0.1.0` sin cambios de comportamiento. Se incluye en el release siguiente a `v0.1.0`. |
+| `1.1` | 2026-12-07 | `v1` / `0.1.0` | `≥ 0.2.0` | Agrega sección 5A (`GET /v1/pagos/stream` por SSE), ejemplos con `curl -N` y Go, algoritmo combinado stream + polling, nota para nginx y actualiza la pregunta frecuente sobre push. |

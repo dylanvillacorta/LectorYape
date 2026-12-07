@@ -14,12 +14,32 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dylanvillacorta/lectoryape/server/internal/pagos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/config"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
 )
 
+const (
+	serverReadHeaderTimeout = 10 * time.Second
+	serverReadTimeout       = 15 * time.Second
+	serverWriteTimeout      = 15 * time.Second
+	serverIdleTimeout       = 60 * time.Second
+	serverShutdownTimeout   = 10 * time.Second
+)
+
 var version = "dev"
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler,
+		ReadHeaderTimeout: serverReadHeaderTimeout,
+		ReadTimeout:       serverReadTimeout,
+		WriteTimeout:      serverWriteTimeout,
+		IdleTimeout:       serverIdleTimeout,
+	}
+}
 
 func main() {
 	healthcheck := flag.Bool("healthcheck", false, "ejecuta una comprobación HTTP contra /health y termina")
@@ -65,6 +85,13 @@ func run(logger *slog.Logger) error {
 	sqlDB := database.OpenSQLDB(pool)
 	defer sqlDB.Close()
 
+	notificador := pagos.NewNotificadorPostgres(cfg.DatabaseURL, logger)
+	notificadorDone := make(chan struct{})
+	go func() {
+		defer close(notificadorDone)
+		notificador.Run(ctx)
+	}()
+
 	router, err := newRouter(
 		logger,
 		cfg.TokenApp,
@@ -73,19 +100,15 @@ func run(logger *slog.Logger) error {
 		entClient,
 		withSQLDB(sqlDB),
 		withUmbralEnLinea(cfg.UmbralEnLinea),
+		withSuscriptor(notificador),
+		withMaxStreams(cfg.MaxStreamsSSE),
+		withShutdownContext(ctx),
 	)
 	if err != nil {
 		return fmt.Errorf("error al construir router: %w", err)
 	}
 
-	srv := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           router,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       15 * time.Second,
-		WriteTimeout:      15 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
+	srv := newHTTPServer(cfg.HTTPAddr, router)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -104,10 +127,15 @@ func run(logger *slog.Logger) error {
 		return nil
 	case <-ctx.Done():
 		logger.Info("apagado ordenado iniciado")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
 		defer cancel()
 		if err := srv.Shutdown(shutdownCtx); err != nil {
 			return fmt.Errorf("error al apagar servidor HTTP: %w", err)
+		}
+		select {
+		case <-notificadorDone:
+		case <-shutdownCtx.Done():
+			return fmt.Errorf("tiempo de espera agotado cerrando oyente LISTEN/NOTIFY: %w", shutdownCtx.Err())
 		}
 		logger.Info("servidor detenido correctamente")
 		return nil

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -11,6 +12,7 @@ import (
 const (
 	defaultHTTPAddr      = ":8080"
 	defaultUmbralEnLinea = 15 * time.Minute
+	defaultMaxStreamsSSE = 50
 	minTokenLength       = 32
 )
 
@@ -21,11 +23,12 @@ type Config struct {
 	TokenApp      string
 	TokenLectura  string
 	UmbralEnLinea time.Duration
+	MaxStreamsSSE int
 }
 
 // String oculta los secretos al formatear la configuración.
 func (c Config) String() string {
-	return fmt.Sprintf("Config{HTTPAddr:%q, UmbralEnLinea:%s, TokenApp:[REDACTED], TokenLectura:[REDACTED]}", c.HTTPAddr, c.UmbralEnLinea)
+	return fmt.Sprintf("Config{HTTPAddr:%q, UmbralEnLinea:%s, MaxStreamsSSE:%d, TokenApp:[REDACTED], TokenLectura:[REDACTED]}", c.HTTPAddr, c.UmbralEnLinea, c.MaxStreamsSSE)
 }
 
 // Load lee y valida la configuración desde variables de entorno.
@@ -78,11 +81,24 @@ func LoadFromLookup(lookup func(string) (string, bool)) (Config, error) {
 		umbral = parsed
 	}
 
+	maxStreams := defaultMaxStreamsSSE
+	if v, ok := lookup("MAX_STREAMS_SSE"); ok && strings.TrimSpace(v) != "" {
+		parsed, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil {
+			return Config{}, fmt.Errorf("MAX_STREAMS_SSE inválido: %w", err)
+		}
+		if parsed < 1 {
+			return Config{}, errors.New("MAX_STREAMS_SSE debe ser al menos 1")
+		}
+		maxStreams = parsed
+	}
+
 	return Config{
 		HTTPAddr:      httpAddr,
 		DatabaseURL:   databaseURL,
 		TokenApp:      tokenApp,
 		TokenLectura:  tokenLectura,
 		UmbralEnLinea: umbral,
+		MaxStreamsSSE: maxStreams,
 	}, nil
 }
