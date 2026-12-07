@@ -330,6 +330,9 @@ El servidor no arranca si falta una variable obligatoria o si los dos tokens son
 
 ## 5. Consumo desde el sistema de ventas
 
+Guía completa para integrar un consumidor (acceso, token, endpoints, modelo, errores, ejemplos y diagrama):
+[API.md](API.md). Resumen:
+
 El consumidor no necesita saber qué está pendiente: guarda **un solo cursor** (el último `seq` procesado) y pregunta
 por lo que hay después.
 
