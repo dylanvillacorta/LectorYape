@@ -348,6 +348,11 @@ latidos perdidos). El consumidor vigila al lector consultando `GET /v1/estado` p
 | `UMBRAL_EN_LINEA` | `15m` | Umbral de `en_linea` |
 | `MAX_STREAMS_SSE` | `50` | Máximo de streams SSE simultáneos en `GET /v1/pagos/stream` (`503` al superarlo) |
 
+> **Requisito de `DATABASE_URL` para `LISTEN`/`NOTIFY`:** la conexión de escucha en tiempo real requiere acceso
+> directo a PostgreSQL o un pooler en **modo sesión** (*session pooling*). En **modo transacción** (como PgBouncer
+> en *transaction mode*), los avisos `NOTIFY` no llegan al servidor y los streams operan únicamente con el respaldo de
+> consulta cada 15 s.
+
 El servidor no arranca si falta una variable obligatoria o si los dos tokens son iguales.
 
 ## 5. Consumo desde el sistema de ventas

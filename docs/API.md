@@ -270,6 +270,7 @@ data: {"seq":123,"clave":"eb102d...","device_id":"550e8400-e29b-41d4-a716-446655
 - `401`: falta token o es inválido.
 - `403`: se usó `TOKEN_APP` en lugar de `TOKEN_LECTURA`.
 - `503`: se superó el límite de streams simultáneos del servidor (por defecto 50). Reintentar con backoff o usar `GET /v1/pagos`.
+- **Error transitorio de base de datos durante un stream activo**: como la respuesta `200 text/event-stream` ya fue iniciada, si ocurre un fallo al consultar PostgreSQL mientras el stream está abierto, el servidor cierra el stream limpiamente. El cliente debe reconectar con backoff enviando `Last-Event-ID` (o `desde`) con el último `seq` procesado.
 
 #### Ejemplos de cliente
 
@@ -345,6 +346,10 @@ location /v1/pagos/stream {
     proxy_read_timeout 60s;
 }
 ```
+
+#### Nota de infraestructura (PostgreSQL / PgBouncer)
+
+El mecanismo en tiempo real (`LISTEN`/`NOTIFY`) requiere que `DATABASE_URL` conecte directamente a PostgreSQL o a través de un pooler en **modo sesión** (*session pooling*). Si se usa un pooler en **modo transacción** (como PgBouncer en *transaction mode*), los avisos `NOTIFY` no llegan al oyente y solo queda activo el respaldo periódico de consulta cada **15 segundos**.
 
 ## 6. GET /v1/estado — vigilar al lector
 

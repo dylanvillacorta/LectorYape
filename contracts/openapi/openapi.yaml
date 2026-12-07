@@ -370,7 +370,7 @@ components:
             status: 403
             detail: "El token proporcionado no tiene permisos para esta operación."
     NoDisponible:
-      description: Servicio no disponible (fallo de conectividad con la base de datos).
+      description: Servicio no disponible (fallo de conectividad con la base de datos o límite de streams SSE alcanzado).
       headers:
         Cache-Control:
           $ref: "#/components/headers/CacheControlNoStore"
