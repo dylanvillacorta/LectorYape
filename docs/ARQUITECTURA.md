@@ -78,9 +78,8 @@ Paquetes de `:app`:
    intenta obtener remitente y monto (si no se puede, quedan nulos y el texto crudo se guarda igual).
 5. Se calcula la clave de idempotencia (3.4) y se inserta en Room con estado `pendiente`. Si la clave ya existe, se
    considera guardada.
-6. **Solo tras confirmar el guardado** se llama a `cancelNotification(key)`. Nunca `cancelAllNotifications()`: podría
-   borrar una notificación que llega en ese instante.
-7. Se encola el publicador (3.6).
+6. **Solo tras confirmar el guardado** se encola el publicador de inmediato (3.6).
+7. Después se programa la llamada a `cancelNotification(key)` con un retraso de **10 segundos** (`RETRASO_CANCELACION_MS`) sin bloquear el hilo del listener (cada notificación tiene su propio temporizador) para que la notificación y el sonido de Yape sigan visibles y audibles en el local. Nunca `cancelAllNotifications()`: podría borrar una notificación que llega en ese instante. Si la notificación ya fue retirada antes de los 10 s o el servicio se destruye antes de tiempo, la cancelación pendiente se descarta sin error.
 
 Red de seguridad: en `onListenerConnected` se recorre `getActiveNotifications()` y se procesa lo acumulado con el
 mismo flujo (incluyendo el filtro de resúmenes de grupo); la clave evita duplicados.
@@ -111,7 +110,7 @@ p. ej. `"25.00"`), `codigo` (texto, nulo si el esquema no lo trae), `esquema` (t
 
 ### 3.6 Publicador
 
-- WorkManager con restricción de red conectada y backoff exponencial.
+- WorkManager con restricción de red conectada, envío expedito (`setExpedited` con `RUN_AS_NON_EXPEDITED_WORK_REQUEST`) y backoff exponencial.
 - Toma los `pendiente` en orden de `post_time` y los envía de a uno con `POST /v1/pagos`.
 - Marca `publicado` (con `seq_servidor`) **solo** si el servidor responde `201` o `200`. Ante error de red o `5xx`,
   reintenta con la misma clave. Ante `4xx`, deja el pago `pendiente`, lo muestra en el visor y no reintenta en bucle
@@ -141,9 +140,7 @@ Dos pantallas con Views XML, sin AppCompat ni Material:
   `cleartextTrafficPermitted="false"` para todo el tráfico en release, y en debug solo permite `http://` hacia
   `10.0.2.2` y `localhost` para el emulador), token de la app, botón «Probar conexión» (`GET /health` y un latido),
   estado del permiso de notificaciones y de la exención de batería con accesos a los ajustes del sistema.
-- **Visor de eventos:** lista (`RecyclerView`) de los pagos guardados, más recientes primero, con fecha en
-  `America/Lima`, remitente, monto y estado; se actualiza sola desde Room. Los pagos con esquema
-  `PAQUETE_SIN_ESQUEMA` se resaltan en naranja con la etiqueta «Warning no manejado» y muestran el texto crudo.
+- **Visor de eventos:** barra superior con filtros **Hoy** (por defecto), **Ayer** y **Rango** (fecha y hora con minutos en formato 24 h) calculados en zona `America/Lima` según `post_time`. Muestra el periodo aplicado, un resumen con la cantidad de pagos y la suma de montos en soles (indicando si hay pagos sin monto), un texto breve de ayuda sobre la retención local de 10 días de pagos ya publicados, y la lista (`RecyclerView`) de pagos del periodo, más recientes primero, actualizándose sola desde Room. Los pagos con esquema `PAQUETE_SIN_ESQUEMA` se resaltan en naranja con la etiqueta «Warning no manejado» y muestran el texto crudo.
 
 #### Guía de permisos y avisos
 
