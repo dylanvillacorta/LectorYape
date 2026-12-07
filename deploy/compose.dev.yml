@@ -33,6 +33,7 @@ services:
       TOKEN_APP: "dev-only-token-app-lectoryape-32chars-01"
       TOKEN_LECTURA: "dev-only-token-lectura-lectoryape-32c-02"
       UMBRAL_EN_LINEA: "15m"
+      MAX_STREAMS_SSE: "50"
     healthcheck:
       test: ["CMD", "/usr/local/bin/lectoryape-server", "-healthcheck"]
       interval: 10s

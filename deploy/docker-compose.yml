@@ -14,6 +14,7 @@ services:
       TOKEN_APP: ${TOKEN_APP:?TOKEN_APP es obligatoria}
       TOKEN_LECTURA: ${TOKEN_LECTURA:?TOKEN_LECTURA es obligatoria}
       UMBRAL_EN_LINEA: ${UMBRAL_EN_LINEA:-15m}
+      MAX_STREAMS_SSE: ${MAX_STREAMS_SSE:-50}
     healthcheck:
       test: ["CMD", "/usr/local/bin/lectoryape-server", "-healthcheck"]
       interval: 10s

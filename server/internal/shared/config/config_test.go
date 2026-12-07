@@ -30,6 +30,7 @@ func TestLoadFromLookup_ValidDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, ":8080", cfg.HTTPAddr)
 	assert.Equal(t, 15*time.Minute, cfg.UmbralEnLinea)
+	assert.Equal(t, 50, cfg.MaxStreamsSSE)
 	assert.Equal(t, validTokenApp, cfg.TokenApp)
 	assert.Equal(t, validTokenLectura, cfg.TokenLectura)
 	assert.NotContains(t, cfg.String(), validTokenApp)
@@ -43,10 +44,12 @@ func TestLoadFromLookup_CustomValues(t *testing.T) {
 		"TOKEN_APP":       validTokenApp,
 		"TOKEN_LECTURA":   validTokenLectura,
 		"UMBRAL_EN_LINEA": "5m",
+		"MAX_STREAMS_SSE": "25",
 	}))
 	require.NoError(t, err)
 	assert.Equal(t, ":9090", cfg.HTTPAddr)
 	assert.Equal(t, 5*time.Minute, cfg.UmbralEnLinea)
+	assert.Equal(t, 25, cfg.MaxStreamsSSE)
 }
 
 func TestLoadFromLookup_Errors(t *testing.T) {
@@ -157,6 +160,33 @@ func TestLoadFromLookup_Errors(t *testing.T) {
 				"TOKEN_APP":       validTokenApp,
 				"TOKEN_LECTURA":   validTokenLectura,
 				"UMBRAL_EN_LINEA": "500ms",
+			},
+		},
+		{
+			name: "MAX_STREAMS_SSE no numérico",
+			env: map[string]string{
+				"DATABASE_URL":    "postgres://localhost/db",
+				"TOKEN_APP":       validTokenApp,
+				"TOKEN_LECTURA":   validTokenLectura,
+				"MAX_STREAMS_SSE": "abc",
+			},
+		},
+		{
+			name: "MAX_STREAMS_SSE cero",
+			env: map[string]string{
+				"DATABASE_URL":    "postgres://localhost/db",
+				"TOKEN_APP":       validTokenApp,
+				"TOKEN_LECTURA":   validTokenLectura,
+				"MAX_STREAMS_SSE": "0",
+			},
+		},
+		{
+			name: "MAX_STREAMS_SSE negativo",
+			env: map[string]string{
+				"DATABASE_URL":    "postgres://localhost/db",
+				"TOKEN_APP":       validTokenApp,
+				"TOKEN_LECTURA":   validTokenLectura,
+				"MAX_STREAMS_SSE": "-5",
 			},
 		},
 	}

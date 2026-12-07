@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/ent"
@@ -22,6 +23,8 @@ import (
 const (
 	secuenciaPagosID int16 = 1
 	defaultLimite    int32 = 100
+	// CanalPagosNuevos es el canal de Postgres LISTEN/NOTIFY para avisos de pagos nuevos.
+	CanalPagosNuevos = "pagos_nuevos"
 )
 
 var (
@@ -154,6 +157,10 @@ func (s *Service) RegistrarPago(ctx context.Context, input RegistrarPagoInput) (
 				return fmt.Errorf("%w: %w", errClaveDuplicadaEnCarrera, err)
 			}
 			return fmt.Errorf("error al insertar pago: %w", err)
+		}
+
+		if _, err := tx.ExecContext(ctx, "SELECT pg_notify($1, $2)", CanalPagosNuevos, strconv.FormatInt(sec.Ultimo, 10)); err != nil {
+			return fmt.Errorf("error al notificar pago nuevo: %w", err)
 		}
 
 		if s.beforeCommitHook != nil {

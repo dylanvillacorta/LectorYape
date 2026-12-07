@@ -37,6 +37,10 @@ func (s *strictServer) ListarPagos(ctx context.Context, req api.ListarPagosReque
 	return s.pagos.ListarPagos(ctx, req)
 }
 
+func (s *strictServer) StreamPagos(ctx context.Context, req api.StreamPagosRequestObject) (api.StreamPagosResponseObject, error) {
+	return s.pagos.StreamPagos(ctx, req)
+}
+
 func (s *strictServer) RegistrarLatido(ctx context.Context, req api.RegistrarLatidoRequestObject) (api.RegistrarLatidoResponseObject, error) {
 	return s.latidos.RegistrarLatido(ctx, req)
 }
@@ -46,9 +50,15 @@ func (s *strictServer) ObtenerEstado(ctx context.Context, req api.ObtenerEstadoR
 }
 
 type routerOptions struct {
-	sqlDB         *sql.DB
-	umbralEnLinea time.Duration
-	clock         func() time.Time
+	sqlDB           *sql.DB
+	umbralEnLinea   time.Duration
+	clock           func() time.Time
+	pagoSvc         pagos.PagoService
+	suscriptor      pagos.SuscriptorPagos
+	maxStreams      int
+	shutdownCtx     context.Context
+	streamFallback  time.Duration
+	streamKeepalive time.Duration
 }
 
 type routerOption func(*routerOptions)
@@ -68,6 +78,37 @@ func withUmbralEnLinea(d time.Duration) routerOption {
 func withClock(now func() time.Time) routerOption {
 	return func(o *routerOptions) {
 		o.clock = now
+	}
+}
+
+func withPagoService(svc pagos.PagoService) routerOption {
+	return func(o *routerOptions) {
+		o.pagoSvc = svc
+	}
+}
+
+func withSuscriptor(s pagos.SuscriptorPagos) routerOption {
+	return func(o *routerOptions) {
+		o.suscriptor = s
+	}
+}
+
+func withMaxStreams(max int) routerOption {
+	return func(o *routerOptions) {
+		o.maxStreams = max
+	}
+}
+
+func withShutdownContext(ctx context.Context) routerOption {
+	return func(o *routerOptions) {
+		o.shutdownCtx = ctx
+	}
+}
+
+func withStreamIntervals(fallback, keepalive time.Duration) routerOption {
+	return func(o *routerOptions) {
+		o.streamFallback = fallback
+		o.streamKeepalive = keepalive
 	}
 }
 
@@ -105,9 +146,28 @@ func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pin
 		response.WriteProblem(w, http.StatusMethodNotAllowed, "Método no permitido", "El método HTTP no está permitido para esta ruta.")
 	})
 
+	var pagosOpts []pagos.HandlerOption
+	if cfg.suscriptor != nil {
+		pagosOpts = append(pagosOpts, pagos.WithSuscriptor(cfg.suscriptor))
+	}
+	if cfg.maxStreams > 0 {
+		pagosOpts = append(pagosOpts, pagos.WithMaxStreams(cfg.maxStreams))
+	}
+	if cfg.shutdownCtx != nil {
+		pagosOpts = append(pagosOpts, pagos.WithShutdownContext(cfg.shutdownCtx))
+	}
+	if cfg.streamFallback > 0 || cfg.streamKeepalive > 0 {
+		pagosOpts = append(pagosOpts, pagos.WithStreamIntervals(cfg.streamFallback, cfg.streamKeepalive))
+	}
+
+	pagoSvc := cfg.pagoSvc
+	if pagoSvc == nil {
+		pagoSvc = pagos.NewService(entClient)
+	}
+
 	srv := &strictServer{
 		health:  health.NewHandler(db),
-		pagos:   pagos.NewHandler(pagos.NewService(entClient)),
+		pagos:   pagos.NewHandler(pagoSvc, pagosOpts...),
 		latidos: latidos.NewHandler(latidosSvc),
 	}
 
