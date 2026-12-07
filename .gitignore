@@ -6,3 +6,5 @@ server/bin/
 # Variables de entorno locales
 .env
 .env.local
+
+dist/
