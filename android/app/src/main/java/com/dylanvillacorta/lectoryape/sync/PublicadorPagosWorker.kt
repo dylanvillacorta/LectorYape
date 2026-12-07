@@ -1,9 +1,14 @@
 package com.dylanvillacorta.lectoryape.sync
 
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.util.Log
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import com.dylanvillacorta.lectoryape.R
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
@@ -18,6 +23,19 @@ class PublicadorPagosWorker(
     appContext: Context,
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
+
+    override suspend fun getForegroundInfo(): ForegroundInfo {
+        asegurarCanalExistente(applicationContext)
+        val notification = Notification.Builder(applicationContext, CHANNEL_ID_KEEPALIVE)
+            .setContentTitle(applicationContext.getString(R.string.keepalive_notification_title))
+            .setContentText(applicationContext.getString(R.string.keepalive_notification_text))
+            .setSmallIcon(R.drawable.ic_keepalive_notification)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .build()
+        return ForegroundInfo(NOTIFICATION_ID_PUBLICADOR, notification)
+    }
 
     override suspend fun doWork(): Result {
         val dao = LectorYapeDatabase.getInstance(applicationContext).pagoDao()
@@ -114,5 +132,23 @@ class PublicadorPagosWorker(
 
     companion object {
         private const val LOG_TAG = "LectorYapeSync"
+        private const val CHANNEL_ID_KEEPALIVE = "lectoryape_keepalive"
+        private const val NOTIFICATION_ID_PUBLICADOR = 1002
+
+        private fun asegurarCanalExistente(context: Context) {
+            val manager = context.getSystemService(NotificationManager::class.java) ?: return
+            if (manager.getNotificationChannel(CHANNEL_ID_KEEPALIVE) != null) return
+            val channel = NotificationChannel(
+                CHANNEL_ID_KEEPALIVE,
+                context.getString(R.string.keepalive_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = context.getString(R.string.keepalive_channel_description)
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        }
     }
 }

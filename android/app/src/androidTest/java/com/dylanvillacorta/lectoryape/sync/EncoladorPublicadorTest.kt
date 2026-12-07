@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.BackoffPolicy
 import androidx.work.NetworkType
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
@@ -24,6 +25,8 @@ class EncoladorPublicadorTest {
         val spec = request.workSpec
 
         assertEquals(NetworkType.CONNECTED, spec.constraints.requiredNetworkType)
+        assertTrue(spec.expedited)
+        assertEquals(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST, spec.outOfQuotaPolicy)
         assertEquals(BackoffPolicy.EXPONENTIAL, spec.backoffPolicy)
         assertEquals(30_000L, spec.backoffDelayDuration)
     }
