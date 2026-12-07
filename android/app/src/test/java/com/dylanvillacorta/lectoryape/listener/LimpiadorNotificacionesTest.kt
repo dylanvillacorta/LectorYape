@@ -1,0 +1,431 @@
+package com.dylanvillacorta.lectoryape.listener
+
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class LimpiadorNotificacionesTest {
+
+    private val yapePackage = "com.bcp.innovacxion.yapeapp"
+
+    @Test
+    fun cancelaSoloYapeOShellEnDebugCuandoEstaConfirmadaYEsDescartable() {
+        val decisionYape = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "0|$yapePackage|1|null|1000",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertEquals(DecisionLimpieza.Cancelar, decisionYape)
+
+        val decisionShellDebug = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = NotificationLogFormatter.SHELL_PACKAGE_NAME,
+            yapePackageName = yapePackage,
+            allowShell = true,
+            isOngoing = false,
+            isClearable = true,
+            key = "0|com.android.shell|1|yape-sim|1000",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertEquals(DecisionLimpieza.Cancelar, decisionShellDebug)
+    }
+
+    @Test
+    fun nuncaCancelaOtrosPaquetesNiShellEnRelease() {
+        val shellEnRelease = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = NotificationLogFormatter.SHELL_PACKAGE_NAME,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-shell",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertTrue(shellEnRelease is DecisionLimpieza.Omitir)
+
+        listOf("com.whatsapp", "com.android.systemui", "com.dylanvillacorta.lectoryape.debug", null, "", "   ").forEach { pkg ->
+            val decision = LimpiadorNotificaciones.evaluarCancelacion(
+                packageName = pkg,
+                yapePackageName = yapePackage,
+                allowShell = true,
+                isOngoing = false,
+                isClearable = true,
+                key = "k-$pkg",
+                resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+            )
+            assertTrue("No debe cancelar paquete $pkg", decision is DecisionLimpieza.Omitir)
+        }
+
+        val yapeVacio = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = "",
+            yapePackageName = "",
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-empty",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertTrue(yapeVacio is DecisionLimpieza.Omitir)
+    }
+
+    @Test
+    fun omiteSiProcesamientoFallaAunqueSeaYape() {
+        val decision = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-yape",
+            resultadoProcesamiento = ResultadoProcesamiento.FALLIDO
+        )
+        assertTrue(decision is DecisionLimpieza.Omitir)
+        assertTrue((decision as DecisionLimpieza.Omitir).motivo.contains("fallido"))
+    }
+
+    @Test
+    fun omiteNotificacionesEnCursoONoDescartablesAunqueSeanDeYape() {
+        val ongoing = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = true,
+            isClearable = true,
+            key = "k-ongoing",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertTrue(ongoing is DecisionLimpieza.Omitir)
+        assertTrue((ongoing as DecisionLimpieza.Omitir).motivo.contains("isOngoing"))
+
+        val nonClearable = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = false,
+            key = "k-noclear",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertTrue(nonClearable is DecisionLimpieza.Omitir)
+        assertTrue((nonClearable as DecisionLimpieza.Omitir).motivo.contains("isClearable"))
+    }
+
+    @Test
+    fun omiteSiKeyEsNulaOVacia() {
+        val nullKey = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = null,
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertTrue(nullKey is DecisionLimpieza.Omitir)
+
+        val blankKey = LimpiadorNotificaciones.evaluarCancelacion(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "   ",
+            resultadoProcesamiento = ResultadoProcesamiento.CONFIRMADO
+        )
+        assertTrue(blankKey is DecisionLimpieza.Omitir)
+    }
+
+    @Test
+    fun procesarYLimpiarEjecutaProcesarAntesDeCancelar() {
+        val eventos = mutableListOf<String>()
+
+        LimpiadorNotificaciones.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-123",
+            procesar = {
+                eventos.add("procesar")
+                ResultadoProcesamiento.CONFIRMADO
+            },
+            alCancelar = { key -> eventos.add("cancelar:$key") },
+            alOmitir = { motivo -> eventos.add("omitir:$motivo") }
+        )
+
+        assertEquals(listOf("procesar", "cancelar:key-123"), eventos)
+    }
+
+    @Test
+    fun procesarYLimpiarNoCancelaSiProcesarFallaOLanzaExcepcion() {
+        var cancelado = false
+        var motivoOmitido: String? = null
+
+        LimpiadorNotificaciones.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-fail",
+            procesar = { ResultadoProcesamiento.FALLIDO },
+            alCancelar = { cancelado = true },
+            alOmitir = { motivoOmitido = it }
+        )
+        assertFalse(cancelado)
+        assertTrue(motivoOmitido != null)
+
+        motivoOmitido = null
+        LimpiadorNotificaciones.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-throw",
+            procesar = { throw IllegalStateException("fallo simulado") },
+            alCancelar = { cancelado = true },
+            alOmitir = { motivoOmitido = it }
+        )
+        assertFalse(cancelado)
+        assertTrue(motivoOmitido != null)
+    }
+
+    @Test
+    fun procesarYLimpiarNoProcesaNiCancelaOtroPaquete() {
+        var procesado = false
+        var cancelado = false
+        var motivoOmitido: String? = null
+
+        LimpiadorNotificaciones.procesarYLimpiar(
+            packageName = "com.whatsapp",
+            yapePackageName = yapePackage,
+            allowShell = true,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-wa",
+            procesar = {
+                procesado = true
+                ResultadoProcesamiento.CONFIRMADO
+            },
+            alCancelar = { cancelado = true },
+            alOmitir = { motivoOmitido = it }
+        )
+
+        assertFalse(procesado)
+        assertFalse(cancelado)
+        assertTrue(motivoOmitido?.contains("com.whatsapp") == true)
+    }
+
+    @Test
+    fun coordinadorEvitaDobleProcesamientoYCancelacionConcurrenteOSeguida() {
+        val coordinador = CoordinadorLimpieza()
+        val procesados = AtomicInteger(0)
+        val cancelados = AtomicInteger(0)
+        val omitidos = AtomicInteger(0)
+        val inicio = CountDownLatch(1)
+        val pool = Executors.newFixedThreadPool(4)
+
+        try {
+            val futuros = (1..8).map {
+                pool.submit {
+                    assertTrue(inicio.await(5, TimeUnit.SECONDS))
+                    coordinador.procesarYLimpiar(
+                        packageName = yapePackage,
+                        yapePackageName = yapePackage,
+                        allowShell = false,
+                        isOngoing = false,
+                        isClearable = true,
+                        key = "key-dup",
+                        postTime = 1795791930000L,
+                        procesar = {
+                            procesados.incrementAndGet()
+                            Thread.sleep(20)
+                            ResultadoProcesamiento.CONFIRMADO
+                        },
+                        alCancelar = {
+                            cancelados.incrementAndGet()
+                            true
+                        },
+                        alOmitir = { omitidos.incrementAndGet() }
+                    )
+                }
+            }
+            inicio.countDown()
+            futuros.forEach { it.get(5, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+
+        assertEquals(1, procesados.get())
+        assertEquals(1, cancelados.get())
+        assertEquals(7, omitidos.get())
+
+        // Misma key con nuevo postTime (reutilizacion de key por Yape) si se procesa y cancela.
+        coordinador.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-dup",
+            postTime = 1795791935000L,
+            procesar = {
+                procesados.incrementAndGet()
+                ResultadoProcesamiento.CONFIRMADO
+            },
+            alCancelar = {
+                cancelados.incrementAndGet()
+                true
+            },
+            alOmitir = { omitidos.incrementAndGet() }
+        )
+
+        assertEquals(2, procesados.get())
+        assertEquals(2, cancelados.get())
+    }
+
+    @Test
+    fun coordinadorPermiteReintentoSiProcesarOCancelarFallan() {
+        val coordinador = CoordinadorLimpieza()
+        val fallarProcesar = AtomicBoolean(true)
+        val fallarCancelar = AtomicBoolean(true)
+        var cancelados = 0
+
+        // 1. Falla procesamiento -> no cancela y no marca como cancelada.
+        coordinador.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-retry",
+            postTime = 1000L,
+            procesar = {
+                if (fallarProcesar.get()) ResultadoProcesamiento.FALLIDO else ResultadoProcesamiento.CONFIRMADO
+            },
+            alCancelar = {
+                cancelados++
+                true
+            },
+            alOmitir = {}
+        )
+        assertEquals(0, cancelados)
+
+        // 2. Procesamiento confirmado, pero cancelacion falla -> permite reintento.
+        fallarProcesar.set(false)
+        coordinador.procesarYLimpiar(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "key-retry",
+            postTime = 1000L,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = {
+                if (fallarCancelar.get()) {
+                    false
+                } else {
+                    cancelados++
+                    true
+                }
+            },
+            alOmitir = {}
+        )
+        assertEquals(0, cancelados)
+
+        // 3. Reintento exitoso -> cancela una vez y luego ya omite repeticiones.
+        fallarCancelar.set(false)
+        repeat(2) {
+            coordinador.procesarYLimpiar(
+                packageName = yapePackage,
+                yapePackageName = yapePackage,
+                allowShell = false,
+                isOngoing = false,
+                isClearable = true,
+                key = "key-retry",
+                postTime = 1000L,
+                procesar = { ResultadoProcesamiento.CONFIRMADO },
+                alCancelar = {
+                    cancelados++
+                    true
+                },
+                alOmitir = {}
+            )
+        }
+        assertEquals(1, cancelados)
+    }
+
+    @Test
+    fun omiteResumenDeGrupoYNotificacionSinContenido() {
+        // Resumen de grupo real observado en Etapa 1: flags=1792 (incluye FLAG_GROUP_SUMMARY=512), sin titulo ni texto.
+        val resumenConFlag = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = 1792,
+            title = null,
+            text = null,
+            bigText = null
+        )
+        assertTrue(resumenConFlag?.contains("resumen de grupo") == true)
+
+        // Resumen de grupo con isGroupSummary=true incluso si tuviera texto.
+        val resumenConTexto = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = LimpiadorNotificaciones.FLAG_GROUP_SUMMARY,
+            isGroupSummary = true,
+            title = "Confirmación de Pago",
+            text = "2 mensajes",
+            bigText = null
+        )
+        assertTrue(resumenConTexto?.contains("resumen de grupo") == true)
+
+        // Notificacion de Yape sin titulo, texto ni bigText (vacia o espacios en blanco).
+        val sinContenido = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = 16,
+            title = null,
+            text = "   ",
+            bigText = ""
+        )
+        assertTrue(sinContenido?.contains("sin titulo") == true)
+
+        // Notificacion real valida (flags=16 AUTO_CANCEL, titulo y texto presentes).
+        val valida = LimpiadorNotificaciones.evaluarOmisionPrevia(
+            flags = 16,
+            title = "Confirmación de Pago",
+            text = "Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264",
+            bigText = "Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264"
+        )
+        assertEquals(null, valida)
+    }
+
+    @Test
+    fun prohibidoCancelAllNotificationsEnCodigoFuente() {
+        val mainDir = listOf(
+            File("src/main"),
+            File("app/src/main")
+        ).firstOrNull { it.isDirectory }
+            ?: error("No se encontro src/main desde ${File(".").absolutePath}")
+
+        val sourceFiles = mainDir.walkTopDown()
+            .filter { it.isFile && (it.extension == "kt" || it.extension == "java") }
+            .toList()
+        assertTrue("Debe existir al menos un archivo fuente en listener", sourceFiles.any { it.path.contains("listener") })
+
+        sourceFiles.forEach { file ->
+            assertFalse(
+                "Uso prohibido de cancelAllNotifications en ${file.path}",
+                file.readText().contains("cancelAllNotifications")
+            )
+        }
+    }
+}

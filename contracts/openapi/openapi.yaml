@@ -1,0 +1,576 @@
+openapi: 3.0.3
+info:
+  title: LectorYape API
+  version: 0.1.0
+  description: |
+    Contrato API First del servidor de LectorYape.
+    Recibe notificaciones de pago de Yape y latidos desde la app Android,
+    y expone los pagos ordenados por secuencia sin saltos y el estado del lector
+    a consumidores autorizados (como el sistema de ventas).
+
+servers:
+  - url: http://localhost:30620
+    description: Servidor local de desarrollo
+
+tags:
+  - name: health
+    description: Salud del servicio y conectividad con la base de datos.
+  - name: pagos
+    description: Registro y consulta secuencial de pagos de Yape.
+  - name: latidos
+    description: Reporte periódico de estado desde el dispositivo Android.
+  - name: estado
+    description: Estado general del servidor y dispositivos conectados.
+
+paths:
+  /health:
+    get:
+      operationId: obtenerSalud
+      tags:
+        - health
+      summary: Verifica la salud del servidor y la conexión a Postgres
+      description: Endpoint público sin autenticación. Responde 200 si el proceso y Postgres responden, o 503 en caso contrario.
+      security: []
+      responses:
+        "200":
+          description: Servidor y base de datos operativos.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Salud"
+              example:
+                status: ok
+        "503":
+          $ref: "#/components/responses/NoDisponible"
+
+  /v1/pagos:
+    post:
+      operationId: registrarPago
+      tags:
+        - pagos
+      summary: Registra un pago de Yape de forma idempotente
+      description: |
+        Inserta un pago nuevo asignándole el siguiente número de secuencia sin saltos (201),
+        o devuelve el número de secuencia existente si la clave ya fue registrada (200).
+        Requiere `tokenApp`; usar `tokenLectura` responde 403 y sin token o con token inválido responde 401.
+      security:
+        - tokenApp: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PagoNuevo"
+            example:
+              clave: "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145"
+              device_id: "550e8400-e29b-41d4-a716-446655440000"
+              notif_key: "0|com.bcp.innovacxion.yapeapp|1001|null|10234"
+              post_time: 1732633500000
+              pagado_en: "2026-11-26T10:05:00-05:00"
+              remitente: "Juan Perez"
+              monto: "25.00"
+              codigo: "482"
+              esquema: "YAPE_PAGO_CON_CODIGO_V1"
+              texto_crudo: "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482"
+      responses:
+        "201":
+          description: Pago registrado por primera vez.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResultadoPago"
+              example:
+                seq: 123
+                duplicado: false
+        "200":
+          description: Pago ya registrado previamente con la misma clave de idempotencia.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResultadoPago"
+              example:
+                seq: 123
+                duplicado: true
+        "400":
+          $ref: "#/components/responses/SolicitudInvalida"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+
+    get:
+      operationId: listarPagos
+      tags:
+        - pagos
+      summary: Lista pagos posteriores a un cursor de secuencia
+      description: |
+        Devuelve hasta `limite` pagos con `seq > desde`, ordenados ascendentemente por `seq`.
+        Requiere `tokenLectura`; usar `tokenApp` responde 403 y sin token o con token inválido responde 401.
+      security:
+        - tokenLectura: []
+      parameters:
+        - name: desde
+          in: query
+          required: false
+          description: Último número de secuencia procesado por el consumidor. Devuelve pagos con `seq > desde`.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+        - name: limite
+          in: query
+          required: false
+          description: Cantidad máxima de pagos a devolver en la página.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 100
+      responses:
+        "200":
+          description: Página de pagos ordenados por secuencia.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaginaPagos"
+              example:
+                pagos:
+                  - seq: 123
+                    clave: "eb102de417b82e6857be3878cffbd71fa9cae314f63d0027b498835af9395c6a7a6626d0ea7eab65dddf92916684968c17eca74b72c783aef929d2080b5bd145"
+                    device_id: "550e8400-e29b-41d4-a716-446655440000"
+                    notif_key: "0|com.bcp.innovacxion.yapeapp|1001|null|10234"
+                    post_time: 1732633500000
+                    remitente: "Juan Perez"
+                    monto: "25.00"
+                    codigo: "482"
+                    esquema: "YAPE_PAGO_CON_CODIGO_V1"
+                    pagado_en: "2026-11-26T10:05:00-05:00"
+                    recibido_en: "2026-11-26T10:05:02-05:00"
+                    texto_crudo: "Juan Perez te envió un pago por S/ 25.00. El cód. de seguridad es: 482"
+                siguiente: 123
+                hay_mas: false
+        "400":
+          $ref: "#/components/responses/SolicitudInvalida"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+
+  /v1/latidos:
+    post:
+      operationId: registrarLatido
+      tags:
+        - latidos
+      summary: Registra el último latido de un dispositivo Android
+      description: |
+        Actualiza (upsert) el estado del dispositivo en el servidor.
+        Requiere `tokenApp`; usar `tokenLectura` responde 403 y sin token o con token inválido responde 401.
+      security:
+        - tokenApp: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Latido"
+            example:
+              device_id: "550e8400-e29b-41d4-a716-446655440000"
+              version_app: "0.1.0"
+              pendientes: 0
+              permiso_notificaciones: true
+      responses:
+        "204":
+          description: Latido registrado sin contenido en la respuesta.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+        "400":
+          $ref: "#/components/responses/SolicitudInvalida"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+
+  /v1/estado:
+    get:
+      operationId: obtenerEstado
+      tags:
+        - estado
+      summary: Obtiene el último número de secuencia y el estado de los dispositivos
+      description: |
+        Devuelve el `ultimo_seq` confirmado, el umbral de línea en segundos y la lista de dispositivos.
+        Requiere `tokenLectura`; usar `tokenApp` responde 403 y sin token o con token inválido responde 401.
+      security:
+        - tokenLectura: []
+      responses:
+        "200":
+          description: Estado actual del servidor y de los dispositivos.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Estado"
+              example:
+                ultimo_seq: 123
+                umbral_en_linea_segundos: 900
+                dispositivos:
+                  - device_id: "550e8400-e29b-41d4-a716-446655440000"
+                    en_linea: true
+                    ultimo_latido_en: "2026-11-26T10:05:00-05:00"
+                    version_app: "0.1.0"
+                    pendientes: 0
+                    permiso_notificaciones: true
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+
+components:
+  securitySchemes:
+    tokenApp:
+      type: http
+      scheme: bearer
+      description: Token estático de la app Android (`TOKEN_APP`). Un token de lectura responde 403; sin token o inválido responde 401.
+    tokenLectura:
+      type: http
+      scheme: bearer
+      description: Token estático de lectura para consumidores (`TOKEN_LECTURA`). Un token de app responde 403; sin token o inválido responde 401.
+
+  headers:
+    CacheControlNoStore:
+      description: Impide el almacenamiento en caché de cualquier respuesta del servidor.
+      required: true
+      schema:
+        type: string
+        enum:
+          - no-store
+
+  responses:
+    SolicitudInvalida:
+      description: Petición inválida o parámetros/cuerpo fuera de esquema.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+          example:
+            type: "about:blank"
+            title: "Solicitud inválida"
+            status: 400
+            detail: "El campo monto debe tener formato decimal con 2 decimales y ser mayor que 0."
+    NoAutorizado:
+      description: Token ausente o inválido.
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+          example:
+            type: "about:blank"
+            title: "No autorizado"
+            status: 401
+            detail: "Falta el token Bearer o es inválido."
+    Prohibido:
+      description: Token válido pero sin permisos para este endpoint (por ejemplo, token de lectura en endpoint de app o viceversa).
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+          example:
+            type: "about:blank"
+            title: "Prohibido"
+            status: 403
+            detail: "El token proporcionado no tiene permisos para esta operación."
+    NoDisponible:
+      description: Servicio no disponible (fallo de conectividad con la base de datos).
+      headers:
+        Cache-Control:
+          $ref: "#/components/headers/CacheControlNoStore"
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problema"
+          example:
+            type: "about:blank"
+            title: "Servicio no disponible"
+            status: 503
+            detail: "No hay conexión con Postgres."
+
+  schemas:
+    Salud:
+      type: object
+      additionalProperties: false
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - ok
+          example: ok
+
+    EsquemaPago:
+      type: string
+      enum:
+        - YAPE_PAGO_CON_CODIGO_V1
+        - YAPE_PAGO_OTRA_BILLETERA_V1
+        - PAQUETE_SIN_ESQUEMA
+      description: Identificador del esquema de notificación reconocido por la app.
+
+    PagoNuevo:
+      type: object
+      additionalProperties: false
+      required:
+        - clave
+        - device_id
+        - notif_key
+        - post_time
+        - pagado_en
+        - esquema
+        - texto_crudo
+      properties:
+        clave:
+          type: string
+          pattern: "^[0-9a-f]{128}$"
+          description: Clave de idempotencia SHA-512 en hexadecimal minúsculas (128 caracteres), calculada como SHA-512(device_id + "|" + notif_key + "|" + post_time).
+        device_id:
+          type: string
+          format: uuid
+          description: Identificador UUID del dispositivo Android.
+        notif_key:
+          type: string
+          minLength: 1
+          description: Clave de la notificación reportada por Android.
+        post_time:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Timestamp de publicación de la notificación en milisegundos desde Unix epoch.
+        pagado_en:
+          type: string
+          format: date-time
+          description: Fecha y hora del pago en formato ISO 8601 con zona horaria.
+        remitente:
+          type: string
+          nullable: true
+          description: Nombre del remitente extraído de la notificación, si pudo obtenerse.
+        monto:
+          type: string
+          nullable: true
+          pattern: "^[0-9]+\\.[0-9]{2}$"
+          description: Monto decimal en texto con exactamente 2 decimales. Si está presente, debe ser mayor que 0 (validado por el servidor).
+        codigo:
+          type: string
+          nullable: true
+          pattern: "^[0-9]{3}$"
+          description: Código de seguridad de 3 dígitos extraído de la notificación, si el esquema lo incluye.
+        esquema:
+          $ref: "#/components/schemas/EsquemaPago"
+        texto_crudo:
+          type: string
+          description: Texto completo de la notificación original.
+
+    ResultadoPago:
+      type: object
+      additionalProperties: false
+      required:
+        - seq
+        - duplicado
+      properties:
+        seq:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Número de secuencia asignado al pago.
+        duplicado:
+          type: boolean
+          description: Indica si el pago ya existía previamente con la misma clave.
+
+    Pago:
+      type: object
+      additionalProperties: false
+      required:
+        - seq
+        - clave
+        - device_id
+        - notif_key
+        - post_time
+        - esquema
+        - pagado_en
+        - recibido_en
+        - texto_crudo
+      properties:
+        seq:
+          type: integer
+          format: int64
+          minimum: 1
+        clave:
+          type: string
+          pattern: "^[0-9a-f]{128}$"
+        device_id:
+          type: string
+          format: uuid
+        notif_key:
+          type: string
+        post_time:
+          type: integer
+          format: int64
+          minimum: 0
+        remitente:
+          type: string
+          nullable: true
+        monto:
+          type: string
+          nullable: true
+          pattern: "^[0-9]+\\.[0-9]{2}$"
+        codigo:
+          type: string
+          nullable: true
+          pattern: "^[0-9]{3}$"
+        esquema:
+          $ref: "#/components/schemas/EsquemaPago"
+        pagado_en:
+          type: string
+          format: date-time
+        recibido_en:
+          type: string
+          format: date-time
+        texto_crudo:
+          type: string
+
+    PaginaPagos:
+      type: object
+      additionalProperties: false
+      required:
+        - pagos
+        - siguiente
+        - hay_mas
+      properties:
+        pagos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Pago"
+        siguiente:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Último `seq` devuelto en esta página (o `desde` si la página está vacía).
+        hay_mas:
+          type: boolean
+          description: Indica si existen más pagos con `seq` mayor que `siguiente`.
+
+    Latido:
+      type: object
+      additionalProperties: false
+      required:
+        - device_id
+        - version_app
+        - pendientes
+        - permiso_notificaciones
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        version_app:
+          type: string
+        pendientes:
+          type: integer
+          format: int32
+          minimum: 0
+        permiso_notificaciones:
+          type: boolean
+
+    Dispositivo:
+      type: object
+      additionalProperties: false
+      required:
+        - device_id
+        - en_linea
+        - ultimo_latido_en
+        - version_app
+        - pendientes
+        - permiso_notificaciones
+      properties:
+        device_id:
+          type: string
+          format: uuid
+        en_linea:
+          type: boolean
+        ultimo_latido_en:
+          type: string
+          format: date-time
+        version_app:
+          type: string
+        pendientes:
+          type: integer
+          format: int32
+          minimum: 0
+        permiso_notificaciones:
+          type: boolean
+
+    Estado:
+      type: object
+      additionalProperties: false
+      required:
+        - ultimo_seq
+        - umbral_en_linea_segundos
+        - dispositivos
+      properties:
+        ultimo_seq:
+          type: integer
+          format: int64
+          minimum: 0
+        umbral_en_linea_segundos:
+          type: integer
+          format: int32
+          minimum: 1
+        dispositivos:
+          type: array
+          items:
+            $ref: "#/components/schemas/Dispositivo"
+
+    Problema:
+      type: object
+      additionalProperties: false
+      required:
+        - type
+        - title
+        - status
+        - detail
+      properties:
+        type:
+          type: string
+          description: URI de referencia del tipo de problema según RFC 7807.
+        title:
+          type: string
+          description: Resumen breve legible del problema.
+        status:
+          type: integer
+          format: int32
+          description: Código de estado HTTP.
+        detail:
+          type: string
+          description: Explicación específica de esta ocurrencia del problema.

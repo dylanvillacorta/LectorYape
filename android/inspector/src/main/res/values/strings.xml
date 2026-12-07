@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">LectorYape Inspector</string>
+    <string name="notification_listener_service_name">LectorYape Inspector</string>
+    <string name="title_detail">Detalle de notificacion</string>
+
+    <string name="warning_banner">Aviso: captura el contenido de todas las apps, se queda solo en el telefono, desinstalar al terminar el diagnostico.</string>
+    <string name="status_access_granted">Acceso a notificaciones: ACTIVO</string>
+    <string name="status_access_denied">Acceso a notificaciones: INACTIVO</string>
+    <string name="btn_open_settings">Abrir ajustes de acceso</string>
+    <string name="settings_unavailable">No se pudieron abrir los ajustes de acceso a notificaciones.</string>
+    <string name="records_count">Registros capturados: %1$d</string>
+    <string name="records_count_capped">Registros capturados: %1$d (mostrando los %2$d mas recientes)</string>
+    <string name="records_count_filtered">Registros capturados: %1$d (filtro: %2$d)</string>
+    <string name="records_count_filtered_capped">Registros capturados: %1$d (filtro: %2$d, mostrando los %3$d mas recientes)</string>
+    <string name="yape_stats">Yape en archivo: %1$d reconocidas · %2$d sin esquema · %3$d ignoradas</string>
+    <string name="yape_stats_with_errors">Yape en archivo: %1$d reconocidas · %2$d sin esquema · %3$d ignoradas · %4$d errores</string>
+
+    <string name="filter_all">Todas</string>
+    <string name="filter_yape">Solo Yape</string>
+    <string name="filter_unmatched">Solo sin esquema</string>
+    <string name="empty_filtered">No hay registros para el filtro seleccionado.</string>
+
+    <string name="btn_export">Exportar</string>
+    <string name="btn_share">Compartir</string>
+    <string name="btn_clear">Borrar todo</string>
+    <string name="empty_list">Aun no hay notificaciones capturadas.</string>
+
+    <string name="export_success">Archivo exportado correctamente.</string>
+    <string name="export_error">No se pudo exportar el archivo: %1$s</string>
+    <string name="nothing_to_export">No hay registros para exportar.</string>
+    <string name="nothing_to_share">No hay registros para compartir.</string>
+
+    <string name="share_chooser_title">Compartir muestras</string>
+    <string name="share_truncated_title">Contenido acotado (400 KB)</string>
+    <string name="share_truncated_message">El registro supera 400 KB. Se compartiran solo los ultimos %1$d de %2$d registros. Para el archivo completo, usa Exportar.</string>
+    <string name="share_record_too_large">El registro mas reciente supera 400 KB; usa Exportar.</string>
+    <string name="share_continue">Compartir</string>
+
+    <string name="clear_confirm_title">Borrar todos los registros</string>
+    <string name="clear_confirm_message">Se eliminaran permanentemente todos los registros capturados en este dispositivo.</string>
+    <string name="clear_confirm_yes">Borrar</string>
+    <string name="cancel">Cancelar</string>
+
+    <string name="btn_copy_json">Copiar JSON</string>
+    <string name="copied_json">JSON copiado al portapapeles.</string>
+    <string name="detail_categoria">Categoria: %1$s</string>
+    <string name="detail_esquema">Esquema: %1$s</string>
+    <string name="detail_remitente">Remitente: %1$s</string>
+    <string name="detail_monto">Monto: %1$s</string>
+    <string name="detail_codigo">Codigo: %1$s</string>
+    <string name="detail_error">Error: %1$s</string>
+</resources>
