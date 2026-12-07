@@ -30,6 +30,7 @@ import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.data.PagoDao
 import com.dylanvillacorta.lectoryape.data.PagoEntity
 import com.dylanvillacorta.lectoryape.listener.EncoladorPublicacion
+import com.dylanvillacorta.lectoryape.listener.LimpiadorNotificaciones
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter
 import com.dylanvillacorta.lectoryape.listener.NotificationRecordExtractor
 import com.dylanvillacorta.lectoryape.listener.ProcesadorNotificacion
@@ -1156,6 +1157,268 @@ class YapeNotificationListenerServiceTest {
         assertEquals(null, guardados[2].codigo)
 
         db.clearAllTables()
+    }
+
+    @Test
+    fun retieneNotificacionAlrededorDe10sMientrasGuardaYEncolaDeInmediato() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+
+        val shellTag = "yape-test-b24-retraso-${System.currentTimeMillis()}"
+        var encoladorOriginal: EncoladorPublicacion? = null
+
+        try {
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                "El servicio debio desconectarse antes de la prueba",
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                "El servicio debio conectarse",
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            assertEquals(LimpiadorNotificaciones.RETRASO_CANCELACION_MS, servicioActivo.retrasoCancelacionMs)
+            val clavesEncoladas = CopyOnWriteArrayList<String>()
+            encoladorOriginal = servicioActivo.encoladorPublicacion
+            servicioActivo.encoladorPublicacion = EncoladorPublicacion { clave ->
+                clavesEncoladas.add(clave)
+            }
+
+            val inicioMs = System.currentTimeMillis()
+            val textoReal = "Marta Rio* te envió un pago por S/ 0.1. El cód. de seguridad es: 264"
+            val salida = runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$textoReal' " +
+                    "-t 'Confirmación de Pago' $shellTag '$textoReal' 2>&1"
+            )
+            assertTrue(
+                "cmd notification post no debio fallar. Salida: $salida",
+                !salida.contains("Error", ignoreCase = true) &&
+                    !salida.contains("Unknown", ignoreCase = true)
+            )
+
+            // Guardado en Room y encolado inmediato (mucho antes de los 10 s).
+            assertTrue(
+                "Debe guardar y encolar de inmediato sin esperar los 10 s",
+                esperarCondicion(timeoutMs = 3000) {
+                    runBlocking { dao.obtenerPorEstadoOrdenado().size == 1 } &&
+                        clavesEncoladas.size == 1
+                }
+            )
+
+            // A los 5 s tras publicar, la notificacion debe seguir visible.
+            val faltanPara5s = (inicioMs + 5000L) - System.currentTimeMillis()
+            if (faltanPara5s > 0L) {
+                Thread.sleep(faltanPara5s)
+            }
+            assertTrue(
+                "La notificacion ($shellTag) debe seguir activa a los 5 s",
+                notificacionShellActiva(uiAutomation, shellTag)
+            )
+
+            // A los 12-15 s ya debe haberse cancelado.
+            assertTrue(
+                "La notificacion ($shellTag) debio cancelarse despues de ~10 s",
+                esperarCondicion(timeoutMs = 10000) { !notificacionShellActiva(uiAutomation, shellTag) }
+            )
+        } finally {
+            YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
+                encoladorOriginal?.let { servicio.encoladorPublicacion = it }
+            }
+            limpiarNotificacionesShellSiQuedan(shellTag)
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun rafagaDe5PagosSeGuardaEncolaYSeCancelaTras10SegundosSinDuplicados() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+
+        val prefix = "yape-test-b24-rafaga-${System.currentTimeMillis()}"
+        val tags = (1..5).map { "$prefix-$it" }
+        var encoladorOriginal: EncoladorPublicacion? = null
+
+        try {
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            val clavesEncoladas = CopyOnWriteArrayList<String>()
+            encoladorOriginal = servicioActivo.encoladorPublicacion
+            servicioActivo.encoladorPublicacion = EncoladorPublicacion { clave ->
+                clavesEncoladas.add(clave)
+            }
+
+            val inicioMs = System.currentTimeMillis()
+            val scriptRafaga = buildString {
+                tags.forEachIndexed { idx, tag ->
+                    val n = idx + 1
+                    val texto = "Cliente Rafaga $n* te envió un pago por S/ $n.50. El cód. de seguridad es: 30$n"
+                    appendLine("cmd notification post -S bigtext --bigtext '$texto' -t 'Confirmación de Pago' $tag '$texto' 2>&1")
+                }
+            }
+            val salida = runShScript(uiAutomation, scriptRafaga)
+            assertTrue(
+                "Rafaga cmd notification post no debio fallar. Salida: $salida",
+                !salida.contains("Error", ignoreCase = true) && !salida.contains("Unknown", ignoreCase = true)
+            )
+            val finEnvioMs = System.currentTimeMillis()
+            assertTrue(
+                "La rafaga de 5 pagos debe enviarse rapido (< 3 s)",
+                (finEnvioMs - inicioMs) < 3000L
+            )
+
+            assertTrue(
+                "Los 5 pagos deben guardarse y encolarse antes de los 10 s",
+                esperarCondicion(timeoutMs = 4000) {
+                    runBlocking { dao.obtenerPorEstadoOrdenado().size == 5 } &&
+                        clavesEncoladas.distinct().size == 5
+                }
+            )
+
+            val faltanPara5s = (inicioMs + 5000L) - System.currentTimeMillis()
+            if (faltanPara5s > 0L) {
+                Thread.sleep(faltanPara5s)
+            }
+            assertTrue(
+                "Las 5 notificaciones deben seguir activas alrededor de los 5 s",
+                tags.all { notificacionShellActiva(uiAutomation, it) }
+            )
+
+            assertTrue(
+                "Las 5 notificaciones deben cancelarse tras ~10 s sin duplicados",
+                esperarCondicion(timeoutMs = 12000) {
+                    tags.none { notificacionShellActiva(uiAutomation, it) }
+                }
+            )
+            assertEquals(5, runBlocking { dao.obtenerPorEstadoOrdenado().size })
+            assertEquals(5, clavesEncoladas.size)
+        } finally {
+            YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
+                encoladorOriginal?.let { servicio.encoladorPublicacion = it }
+            }
+            limpiarNotificacionesShellSiQuedan(*tags.toTypedArray())
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
+    }
+
+    @Test
+    fun reenvioYRetiroManualDuranteEsperaNoDuplicanNiFallan() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val uiAutomation = instrumentation.uiAutomation
+        val targetContext = instrumentation.targetContext
+        val component = "${targetContext.packageName}/${YapeNotificationListenerService::class.java.name}"
+        val db = LectorYapeDatabase.getInstance(targetContext)
+        val dao = db.pagoDao()
+
+        val shellTag = "yape-test-b24-manual-${System.currentTimeMillis()}"
+        var procesadorOriginal: ProcesadorNotificacion? = null
+        var encoladorOriginal: EncoladorPublicacion? = null
+        var canceladorOriginal: ((String) -> Unit)? = null
+
+        try {
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            assertTrue(
+                esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+            )
+            runShellCommand(uiAutomation, "cmd notification allow_listener $component")
+            assertTrue(
+                esperarCondicion(timeoutMs = 10000) { YapeNotificationListenerService.estaConectado() }
+            )
+
+            val servicioActivo = YapeNotificationListenerService.obtenerInstanciaActiva()!!
+            val sbnCapturado = AtomicReference<StatusBarNotification?>(null)
+            val cancelacionesProgramadas = CopyOnWriteArrayList<String>()
+
+            encoladorOriginal = servicioActivo.encoladorPublicacion
+            servicioActivo.encoladorPublicacion = EncoladorPublicacion { }
+
+            val origCancel = servicioActivo.cancelador
+            canceladorOriginal = origCancel
+            servicioActivo.cancelador = { key ->
+                cancelacionesProgramadas.add(key)
+                origCancel(key)
+            }
+
+            val origProc = servicioActivo.procesador
+            procesadorOriginal = origProc
+            servicioActivo.procesador = ProcesadorNotificacion { sbn ->
+                if (sbn.tag == shellTag) {
+                    sbnCapturado.compareAndSet(null, sbn)
+                }
+                origProc.procesar(sbn)
+            }
+
+            val texto = "Diego Ram* te envió un pago por S/ 10.5. El cód. de seguridad es: 356"
+            runShScript(
+                uiAutomation,
+                "cmd notification post -S bigtext --bigtext '$texto' -t 'Confirmación de Pago' $shellTag '$texto' 2>&1"
+            )
+
+            assertTrue(
+                "Debe guardar el pago antes de los 10 s",
+                esperarCondicion(timeoutMs = 4000) {
+                    sbnCapturado.get() != null && runBlocking { dao.obtenerPorEstadoOrdenado().size == 1 }
+                }
+            )
+
+            // Reenvio de la misma notificacion durante la espera: no duplica en Room.
+            val sbn = sbnCapturado.get()!!
+            servicioActivo.onNotificationPosted(sbn)
+            Thread.sleep(300)
+            assertEquals(1, runBlocking { dao.obtenerPorEstadoOrdenado().size })
+
+            // Simular retiro manual antes de los 10 s (cancela en el sistema -> onNotificationRemoved).
+            servicioActivo.cancelNotification(sbn.key)
+            assertTrue(
+                "La notificacion debio desaparecer tras retiro manual",
+                esperarCondicion(timeoutMs = 4000) { !notificacionShellActiva(uiAutomation, shellTag) }
+            )
+
+            // Esperar mas alla de los 10 s y confirmar que no hubo cancelacion tardia ni error.
+            Thread.sleep(LimpiadorNotificaciones.RETRASO_CANCELACION_MS + 1000L)
+            assertTrue(
+                "El temporizador pendiente debio cancelarse al retirarse la notificacion manualmente",
+                cancelacionesProgramadas.isEmpty()
+            )
+            assertEquals(1, runBlocking { dao.obtenerPorEstadoOrdenado().size })
+        } finally {
+            YapeNotificationListenerService.obtenerInstanciaActiva()?.let { servicio ->
+                procesadorOriginal?.let { servicio.procesador = it }
+                encoladorOriginal?.let { servicio.encoladorPublicacion = it }
+                canceladorOriginal?.let { servicio.cancelador = it }
+            }
+            limpiarNotificacionesShellSiQuedan(shellTag)
+            db.clearAllTables()
+            runShellCommand(uiAutomation, "cmd notification disallow_listener $component")
+            esperarCondicion(timeoutMs = 5000) { !YapeNotificationListenerService.estaConectado() }
+        }
     }
 
     private fun notificacionShellActiva(uiAutomation: android.app.UiAutomation, tag: String): Boolean {
