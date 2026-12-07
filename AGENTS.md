@@ -331,6 +331,9 @@ Estructura del monorepo: `android/` (Gradle, Kotlin), `server/` (módulo Go), `c
   notificaciones, clave de idempotencia, publicador, latido, supervivencia del servicio, interfaz) y del servidor (capas,
   endpoints, modelo de datos, secuencia sin saltos, estado, consumo desde el sistema de ventas, seguridad). Sustituye al
   plan inicial `Lector de notificaciones de pagos de Yape (Android).md`.
+- [docs/API.md](docs/API.md): guía para sistemas consumidores de la API (acceso con token de lectura, endpoints de
+  lectura, modelo de pago, algoritmo de cursor, errores, ejemplos y diagrama). Se actualiza en la misma rama que cualquier
+  cambio del contrato.
 - [docs/DEPENDENCIAS.md](docs/DEPENDENCIAS.md): dependencias aprobadas de Android y del servidor, con versión y motivo.
 - [docs/BACKLOG.md](docs/BACKLOG.md): backlog planificado del sprint, dependencias y paralelismo.
 
