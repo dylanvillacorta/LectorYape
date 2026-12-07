@@ -1,7 +1,10 @@
 package com.dylanvillacorta.lectoryape.listener
 
 import android.service.notification.StatusBarNotification
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -166,7 +169,7 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
 
     private val stripes = Array(16) { Any() }
     private val stateLock = Any()
-    private val programadas = HashSet<IdentidadNotificacion>()
+    private val programadas = HashMap<IdentidadNotificacion, Job>()
     private val canceladasRecientes = object : LinkedHashMap<IdentidadNotificacion, Boolean>(
         maxRecientes,
         0.75f,
@@ -175,6 +178,19 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<IdentidadNotificacion, Boolean>?): Boolean {
             return size > maxRecientes
         }
+    }
+
+    /**
+     * Cancela una espera pendiente de limpieza cuando la notificacion ya fue retirada
+     * manualmente por el usuario o reemplazada antes de cumplirse los 10 segundos.
+     */
+    fun cancelarEspera(key: String?, postTime: Long) {
+        if (key.isNullOrBlank()) return
+        val identidad = IdentidadNotificacion(key = key, postTime = postTime)
+        val job = synchronized(stateLock) {
+            programadas.remove(identidad)
+        }
+        job?.cancel()
     }
 
     /**
@@ -217,12 +233,13 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
         }
 
         val identidad = IdentidadNotificacion(key = key, postTime = postTime)
-        val stripeLock = stripes[(identidad.hashCode() and Int.MAX_VALUE) % stripes.size]
+        val stripeLock = stripes[(key.hashCode() and Int.MAX_VALUE) % stripes.size]
         var debeProgramar = false
+        val jobsReemplazados = mutableListOf<Job>()
 
         synchronized(stripeLock) {
             val yaGestionada = synchronized(stateLock) {
-                canceladasRecientes.containsKey(identidad) || programadas.contains(identidad)
+                canceladasRecientes.containsKey(identidad) || programadas.containsKey(identidad)
             }
             if (yaGestionada) {
                 alOmitir("notificacion ya procesada o con cancelacion programada")
@@ -239,15 +256,15 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
                 procesar = procesar,
                 alCancelar = {
                     if (retrasoMs <= 0L) {
+                        synchronized(stateLock) {
+                            removerPendientesPorKeyLocked(key, excluir = null, destino = jobsReemplazados)
+                        }
                         if (alCancelar(it)) {
                             synchronized(stateLock) {
                                 canceladasRecientes[identidad] = true
                             }
                         }
                     } else {
-                        synchronized(stateLock) {
-                            programadas.add(identidad)
-                        }
                         debeProgramar = true
                     }
                 },
@@ -255,20 +272,51 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
             )
         }
 
+        jobsReemplazados.forEach { it.cancel() }
+
         if (debeProgramar) {
-            val job = scope.launch {
-                delay(retrasoMs)
-                val cancelacionExitosa = alCancelar(key)
-                synchronized(stateLock) {
-                    if (cancelacionExitosa) {
-                        canceladasRecientes[identidad] = true
+            lateinit var job: Job
+            val jobsPreviosKey = mutableListOf<Job>()
+            job = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    delay(retrasoMs)
+                    val cancelacionExitosa = alCancelar(key)
+                    synchronized(stateLock) {
+                        if (cancelacionExitosa) {
+                            canceladasRecientes[identidad] = true
+                        }
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 }
+            }
+            synchronized(stateLock) {
+                removerPendientesPorKeyLocked(key, excluir = identidad, destino = jobsPreviosKey)
+                programadas[identidad] = job
             }
             job.invokeOnCompletion {
                 synchronized(stateLock) {
-                    programadas.remove(identidad)
+                    if (programadas[identidad] === job) {
+                        programadas.remove(identidad)
+                    }
                 }
+            }
+            jobsPreviosKey.forEach { it.cancel() }
+            job.start()
+        }
+    }
+
+    private fun removerPendientesPorKeyLocked(
+        key: String,
+        excluir: IdentidadNotificacion?,
+        destino: MutableList<Job>
+    ) {
+        val it = programadas.entries.iterator()
+        while (it.hasNext()) {
+            val entry = it.next()
+            if (entry.key.key == key && entry.key != excluir) {
+                destino.add(entry.value)
+                it.remove()
             }
         }
     }

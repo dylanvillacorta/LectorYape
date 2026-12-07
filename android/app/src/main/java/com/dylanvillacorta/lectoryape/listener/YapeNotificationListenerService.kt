@@ -298,6 +298,14 @@ class YapeNotificationListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn == null) return
         try {
+            if (LimpiadorNotificaciones.esPaqueteEscuchado(
+                    packageName = sbn.packageName,
+                    yapePackageName = BuildConfig.YAPE_PACKAGE_NAME,
+                    allowShell = BuildConfig.ALLOW_SHELL_NOTIFICATIONS
+                )
+            ) {
+                coordinador.cancelarEspera(sbn.key, sbn.postTime)
+            }
             val policy = NotificationLogFormatter.resolveLogPolicy(
                 packageName = sbn.packageName,
                 yapePackageName = BuildConfig.YAPE_PACKAGE_NAME,

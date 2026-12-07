@@ -439,6 +439,7 @@ class LimpiadorNotificacionesTest {
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun programacionRetrasadaNoCancelaAntesDe10SegundosYCancelaALos10Segundos() = runTest {
+        assertEquals(10_000L, LimpiadorNotificaciones.RETRASO_CANCELACION_MS)
         val coordinador = CoordinadorLimpieza()
         val canceladas = mutableListOf<String>()
         var procesada = false
@@ -605,5 +606,126 @@ class LimpiadorNotificacionesTest {
         advanceTimeBy(LimpiadorNotificaciones.RETRASO_CANCELACION_MS)
         runCurrent()
         assertEquals(listOf("k-destroy"), canceladas)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun reenvioMismaIdentidadDuranteEsperaNoDuplicaNiCancelaDosVeces() = runTest {
+        val coordinador = CoordinadorLimpieza()
+        val procesados = AtomicInteger(0)
+        val canceladas = mutableListOf<String>()
+        val omitidas = mutableListOf<String>()
+
+        repeat(2) {
+            coordinador.procesarYProgramarLimpieza(
+                packageName = yapePackage,
+                yapePackageName = yapePackage,
+                allowShell = false,
+                isOngoing = false,
+                isClearable = true,
+                key = "k-dup-espera",
+                postTime = 1_000L,
+                scope = this,
+                retrasoMs = LimpiadorNotificaciones.RETRASO_CANCELACION_MS,
+                procesar = {
+                    procesados.incrementAndGet()
+                    ResultadoProcesamiento.CONFIRMADO
+                },
+                alCancelar = { key -> canceladas.add(key); true },
+                alOmitir = { omitidas.add(it) }
+            )
+            advanceTimeBy(3_000L)
+            runCurrent()
+        }
+
+        assertEquals(1, procesados.get())
+        assertEquals(1, omitidas.size)
+        assertTrue(canceladas.isEmpty())
+
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertEquals(listOf("k-dup-espera"), canceladas)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun actualizacionConNuevaPostTimeReemplazaTemporizadorAnteriorSinCortarEspera() = runTest {
+        val coordinador = CoordinadorLimpieza()
+        val canceladas = mutableListOf<String>()
+
+        coordinador.procesarYProgramarLimpieza(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-reuso",
+            postTime = 1_000L,
+            scope = this,
+            retrasoMs = LimpiadorNotificaciones.RETRASO_CANCELACION_MS,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = { key -> canceladas.add(key); true },
+            alOmitir = {}
+        )
+
+        advanceTimeBy(6_000L)
+        runCurrent()
+
+        // Llega actualizacion/reutilizacion de la misma key con nuevo postTime.
+        coordinador.procesarYProgramarLimpieza(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-reuso",
+            postTime = 7_000L,
+            scope = this,
+            retrasoMs = LimpiadorNotificaciones.RETRASO_CANCELACION_MS,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = { key -> canceladas.add(key); true },
+            alOmitir = {}
+        )
+
+        // A los 10 s del primer aviso (4 s del segundo), NO debe haberse cancelado el nuevo aviso.
+        advanceTimeBy(4_000L)
+        runCurrent()
+        assertTrue("El temporizador antiguo no debe cancelar la notificacion nueva antes de sus 10 s", canceladas.isEmpty())
+
+        // A los 10 s del segundo aviso si debe cancelarse una sola vez.
+        advanceTimeBy(6_000L)
+        runCurrent()
+        assertEquals(listOf("k-reuso"), canceladas)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun retiroManualAntesDe10SegundosCancelaEsperaSinError() = runTest {
+        val coordinador = CoordinadorLimpieza()
+        val canceladas = mutableListOf<String>()
+
+        coordinador.procesarYProgramarLimpieza(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-manual",
+            postTime = 5_000L,
+            scope = this,
+            retrasoMs = LimpiadorNotificaciones.RETRASO_CANCELACION_MS,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = { key -> canceladas.add(key); true },
+            alOmitir = {}
+        )
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        coordinador.cancelarEspera("k-manual", 5_000L)
+        coordinador.cancelarEspera(null, 5_000L)
+
+        advanceTimeBy(LimpiadorNotificaciones.RETRASO_CANCELACION_MS)
+        runCurrent()
+        assertTrue(canceladas.isEmpty())
     }
 }
