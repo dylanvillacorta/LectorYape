@@ -84,5 +84,6 @@ data class PagoEntity(
         const val ESTADO_PENDIENTE = "pendiente"
         const val ESTADO_PUBLICADO = "publicado"
         const val ESQUEMA_PAQUETE_SIN_ESQUEMA = "PAQUETE_SIN_ESQUEMA"
+        const val DIAS_RETENCION_PUBLICADOS: Long = 10L
     }
 }

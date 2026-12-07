@@ -7,13 +7,14 @@
 
 services:
   lectoryape-server:
-    image: ghcr.io/dylanvillacorta/lectoryape-server:0.1.0
+    image: ghcr.io/dylanvillacorta/lectoryape-server:0.2.0
     restart: unless-stopped
     environment:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatoria}
       TOKEN_APP: ${TOKEN_APP:?TOKEN_APP es obligatoria}
       TOKEN_LECTURA: ${TOKEN_LECTURA:?TOKEN_LECTURA es obligatoria}
       UMBRAL_EN_LINEA: ${UMBRAL_EN_LINEA:-15m}
+      MAX_STREAMS_SSE: ${MAX_STREAMS_SSE:-50}
     healthcheck:
       test: ["CMD", "/usr/local/bin/lectoryape-server", "-healthcheck"]
       interval: 10s

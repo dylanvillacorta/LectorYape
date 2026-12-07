@@ -49,6 +49,13 @@ interface PagoDao {
     fun observarRecientes(limite: Int = 500): Flow<List<PagoEntity>>
 
     @Query(
+        "SELECT * FROM pagos " +
+            "WHERE post_time >= :desdeMs AND post_time <= :hastaMs " +
+            "ORDER BY post_time DESC, guardado_en DESC"
+    )
+    fun observarPorRango(desdeMs: Long, hastaMs: Long): Flow<List<PagoEntity>>
+
+    @Query(
         "DELETE FROM pagos WHERE estado = '${PagoEntity.ESTADO_PUBLICADO}' " +
             "AND publicado_en IS NOT NULL AND publicado_en < :corteEnMs"
     )
