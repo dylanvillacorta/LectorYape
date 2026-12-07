@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -141,5 +142,87 @@ class PagoDaoTest {
     @Test(expected = IllegalArgumentException::class)
     fun estadoPagoRechazaValoresFueraDePendienteOPublicado() {
         EstadoPago.desdeValor("invalido")
+    }
+
+    @Test
+    fun observarPorRangoFiltraIncluyendoExtremosOrdenaMasRecienteYEmiteCambios() = runTest {
+        val pAntes = PagoEntity(
+            clave = "clave-antes",
+            notifKey = "k0",
+            postTime = 999L,
+            remitente = "Antes",
+            monto = "5.00",
+            textoCrudo = "t0",
+            estado = EstadoPago.PUBLICADO,
+            guardadoEn = 999L
+        )
+        val pInicio = PagoEntity(
+            clave = "clave-inicio",
+            notifKey = "k1",
+            postTime = 1_000L,
+            remitente = "Inicio",
+            monto = "10.00",
+            textoCrudo = "t1",
+            estado = EstadoPago.PUBLICADO,
+            guardadoEn = 1_000L
+        )
+        val pMedio = PagoEntity(
+            clave = "clave-medio",
+            notifKey = "k2",
+            postTime = 1_500L,
+            remitente = "Medio",
+            monto = "20.00",
+            textoCrudo = "t2",
+            estado = EstadoPago.PENDIENTE,
+            guardadoEn = 1_500L
+        )
+        val pFin = PagoEntity(
+            clave = "clave-fin",
+            notifKey = "k3",
+            postTime = 2_000L,
+            remitente = "Fin",
+            monto = "30.00",
+            textoCrudo = "t3",
+            estado = EstadoPago.PENDIENTE,
+            guardadoEn = 2_000L
+        )
+        val pDespues = PagoEntity(
+            clave = "clave-despues",
+            notifKey = "k4",
+            postTime = 2_001L,
+            remitente = "Despues",
+            monto = "40.00",
+            textoCrudo = "t4",
+            estado = EstadoPago.PENDIENTE,
+            guardadoEn = 2_001L
+        )
+
+        dao.guardarYConfirmar(pAntes)
+        dao.guardarYConfirmar(pInicio)
+        dao.guardarYConfirmar(pMedio)
+        dao.guardarYConfirmar(pFin)
+        dao.guardarYConfirmar(pDespues)
+
+        val inicial = dao.observarPorRango(desdeMs = 1_000L, hastaMs = 2_000L).first()
+        assertEquals(listOf("clave-fin", "clave-medio", "clave-inicio"), inicial.map { it.clave })
+
+        // Al insertar un nuevo pago dentro del rango, la consulta vuelve a reflejarlo en orden descendente.
+        val pNuevo = PagoEntity(
+            clave = "clave-nuevo",
+            notifKey = "k5",
+            postTime = 1_800L,
+            remitente = "Nuevo",
+            monto = "50.00",
+            textoCrudo = "t5",
+            estado = EstadoPago.PENDIENTE,
+            guardadoEn = 1_800L
+        )
+        dao.guardarYConfirmar(pNuevo)
+
+        val actualizado = dao.observarPorRango(desdeMs = 1_000L, hastaMs = 2_000L).first()
+        assertEquals(
+            listOf("clave-fin", "clave-nuevo", "clave-medio", "clave-inicio"),
+            actualizado.map { it.clave }
+        )
     }
 }

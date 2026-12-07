@@ -2,6 +2,7 @@ package com.dylanvillacorta.lectoryape.ui
 
 import android.content.Context
 import android.view.View
+import android.widget.Button
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
@@ -13,9 +14,13 @@ import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.data.PagoEntity
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -38,23 +43,33 @@ class VisorEventosActivityTest {
         ConfiguracionLocal(context).limpiarUltimoErrorPublicacion()
     }
 
+    private fun inicioHoyLimaMs(): Long {
+        return Instant.ofEpochMilli(System.currentTimeMillis())
+            .atZone(CalculadoraFiltroPagos.ZONA_LIMA)
+            .toLocalDate()
+            .atStartOfDay(CalculadoraFiltroPagos.ZONA_LIMA)
+            .toInstant()
+            .toEpochMilli()
+    }
+
     @Test
     fun muestraPagosOrdenadosDelMasRecienteAlMasAntiguo() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+        val baseHoy = inicioHoyLimaMs() + 60_000L
 
         runBlocking {
             dao.insertarSiNoExiste(
                 PagoEntity(
                     clave = "clave-antigua",
                     notifKey = "k1",
-                    postTime = 1_795_757_400_000L,
+                    postTime = baseHoy,
                     remitente = "Ana Perez",
                     monto = "15.50",
                     textoCrudo = "Ana Perez te envio S/ 15.50",
                     estado = EstadoPago.PUBLICADO,
-                    guardadoEn = 1_795_757_401_000L,
-                    publicadoEn = 1_795_757_405_000L,
+                    guardadoEn = baseHoy + 1_000L,
+                    publicadoEn = baseHoy + 5_000L,
                     seqServidor = 42L
                 )
             )
@@ -62,12 +77,12 @@ class VisorEventosActivityTest {
                 PagoEntity(
                     clave = "clave-reciente",
                     notifKey = "k2",
-                    postTime = 1_795_757_500_000L,
+                    postTime = baseHoy + 100_000L,
                     remitente = "Carlos Gomez",
                     monto = "80.00",
                     textoCrudo = "Carlos Gomez te envio S/ 80.00",
                     estado = EstadoPago.PENDIENTE,
-                    guardadoEn = 1_795_757_501_000L
+                    guardadoEn = baseHoy + 101_000L
                 )
             )
         }
@@ -159,9 +174,10 @@ class VisorEventosActivityTest {
     }
 
     @Test
-    fun limitaListaA500PagosMasRecientes() {
+    fun reciclaListaCon500PagosDelDiaCorrectamente() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+        val baseHoy = inicioHoyLimaMs() + 60_000L
 
         runBlocking {
             for (i in 1..505) {
@@ -170,7 +186,7 @@ class VisorEventosActivityTest {
                     PagoEntity(
                         clave = "clave-$i",
                         notifKey = "k-$i",
-                        postTime = 1_795_757_000_000L + i * 1_000L,
+                        postTime = baseHoy + i * 1_000L,
                         remitente = if (sinEsquema) null else "Remitente $i",
                         monto = if (sinEsquema) null else "10.00",
                         esquema = if (sinEsquema) {
@@ -182,7 +198,7 @@ class VisorEventosActivityTest {
                         },
                         textoCrudo = "Evento $i te envio S/ 10.00",
                         estado = EstadoPago.PENDIENTE,
-                        guardadoEn = 1_795_757_000_000L + i * 1_000L
+                        guardadoEn = baseHoy + i * 1_000L
                     )
                 )
             }
@@ -196,27 +212,27 @@ class VisorEventosActivityTest {
                 scenario.onActivity { activity ->
                     itemCount = activity.findViewById<RecyclerView>(R.id.rv_events).adapter?.itemCount ?: 0
                 }
-                if (itemCount == VisorEventosActivity.LIMITE_PAGOS_RECIENTES) break
+                if (itemCount == 505) break
                 Thread.sleep(100)
             }
             instrumentation.waitForIdleSync()
 
             scenario.onActivity { activity ->
                 val rv = activity.findViewById<RecyclerView>(R.id.rv_events)
-                assertEquals(500, rv.adapter?.itemCount)
+                assertEquals(505, rv.adapter?.itemCount)
                 val firstHolder = rv.findViewHolderForAdapterPosition(0)!!
                 // El mas reciente es i=505 (sinEsquema = true)
                 assertEquals(View.VISIBLE, firstHolder.itemView.findViewById<TextView>(R.id.tv_item_warning).visibility)
 
-                // Desplazar hasta el final (posicion 499, i=6, esquema reconocido) para probar reciclado fluido.
-                rv.scrollToPosition(499)
+                // Desplazar hasta el final (posicion 504, i=1, esquema reconocido) para probar reciclado fluido.
+                rv.scrollToPosition(504)
             }
             instrumentation.waitForIdleSync()
 
             scenario.onActivity { activity ->
-                val rv = activity.findViewHolderTarget(499)
+                val rv = activity.findViewHolderTarget(504)
                 assertEquals(
-                    "Remitente 6",
+                    "Remitente 1",
                     rv.itemView.findViewById<TextView>(R.id.tv_item_remitente).text.toString()
                 )
                 assertEquals(View.GONE, rv.itemView.findViewById<TextView>(R.id.tv_item_warning).visibility)
@@ -245,21 +261,22 @@ class VisorEventosActivityTest {
     fun resaltaEnNaranjaYMuestraWarningYTextoCrudoSoloParaPaqueteSinEsquemaConContrasteYContentDescription() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+        val baseHoy = inicioHoyLimaMs() + 60_000L
 
         runBlocking {
             dao.insertarSiNoExiste(
                 PagoEntity(
                     clave = "clave-con-codigo",
                     notifKey = "k-1",
-                    postTime = 1_795_757_300_000L,
+                    postTime = baseHoy + 100_000L,
                     remitente = "Marta Rio*",
                     monto = "10.00",
                     codigo = "264",
                     esquema = "YAPE_PAGO_CON_CODIGO_V1",
                     textoCrudo = "Marta Rio* te envió un pago por S/ 10.00. El cód. de seguridad es: 264",
                     estado = EstadoPago.PUBLICADO,
-                    guardadoEn = 1_795_757_301_000L,
-                    publicadoEn = 1_795_757_302_000L,
+                    guardadoEn = baseHoy + 101_000L,
+                    publicadoEn = baseHoy + 102_000L,
                     seqServidor = 1L
                 )
             )
@@ -267,28 +284,28 @@ class VisorEventosActivityTest {
                 PagoEntity(
                     clave = "clave-otra-billetera",
                     notifKey = "k-2",
-                    postTime = 1_795_757_400_000L,
+                    postTime = baseHoy + 200_000L,
                     remitente = "MARTA SOFIA RIOS",
                     monto = "19.50",
                     codigo = null,
                     esquema = "YAPE_PAGO_OTRA_BILLETERA_V1",
                     textoCrudo = "Yape! MARTA SOFIA RIOS te envió un pago por S/ 19.5",
                     estado = EstadoPago.PENDIENTE,
-                    guardadoEn = 1_795_757_401_000L
+                    guardadoEn = baseHoy + 201_000L
                 )
             )
             dao.insertarSiNoExiste(
                 PagoEntity(
                     clave = "clave-sin-esquema",
                     notifKey = "k-3",
-                    postTime = 1_795_757_500_000L,
+                    postTime = baseHoy + 300_000L,
                     remitente = null,
                     monto = null,
                     codigo = null,
                     esquema = PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA,
                     textoCrudo = "Formato nuevo no reconocido S/ 99.00",
                     estado = EstadoPago.PENDIENTE,
-                    guardadoEn = 1_795_757_501_000L
+                    guardadoEn = baseHoy + 301_000L
                 )
             )
         }
@@ -348,6 +365,372 @@ class VisorEventosActivityTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun filtraPorHoyAyerYRangoYCalculaResumenYAyudaRetencion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+        val hoyInicio = inicioHoyLimaMs()
+        val ayerInicio = hoyInicio - 24L * 60L * 60L * 1000L
+
+        runBlocking {
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-hoy-1",
+                    notifKey = "k-h1",
+                    postTime = hoyInicio + 3_600_000L,
+                    remitente = "Cliente Hoy",
+                    monto = "25.50",
+                    textoCrudo = "Cliente Hoy te envio S/ 25.50",
+                    estado = EstadoPago.PUBLICADO,
+                    guardadoEn = hoyInicio + 3_600_000L
+                )
+            )
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-hoy-sin-monto",
+                    notifKey = "k-h2",
+                    postTime = hoyInicio + 7_200_000L,
+                    remitente = null,
+                    monto = null,
+                    esquema = PagoEntity.ESQUEMA_PAQUETE_SIN_ESQUEMA,
+                    textoCrudo = "Texto sin monto",
+                    estado = EstadoPago.PENDIENTE,
+                    guardadoEn = hoyInicio + 7_200_000L
+                )
+            )
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-ayer",
+                    notifKey = "k-a1",
+                    postTime = ayerInicio + 3_600_000L,
+                    remitente = "Cliente Ayer",
+                    monto = "40.00",
+                    textoCrudo = "Cliente Ayer te envio S/ 40.00",
+                    estado = EstadoPago.PUBLICADO,
+                    guardadoEn = ayerInicio + 3_600_000L
+                )
+            )
+        }
+
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val deadline = System.currentTimeMillis() + 5_000L
+            var countText = ""
+            while (System.currentTimeMillis() < deadline) {
+                scenario.onActivity { activity ->
+                    countText = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                }
+                if (countText.contains("25.50")) break
+                Thread.sleep(100)
+            }
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val periodText = activity.findViewById<TextView>(R.id.tv_events_period).text.toString()
+                val summaryText = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                val helpText = activity.findViewById<TextView>(R.id.tv_events_retention_help).text.toString()
+
+                assertTrue(periodText.contains("Hoy"))
+                assertTrue(summaryText.contains("2 pagos"))
+                assertTrue(summaryText.contains("S/ 25.50"))
+                assertTrue(summaryText.contains("1 sin monto"))
+                assertTrue(helpText.contains(PagoEntity.DIAS_RETENCION_PUBLICADOS.toString()))
+
+                activity.findViewById<Button>(R.id.btn_filter_yesterday).performClick()
+            }
+
+            val deadlineAyer = System.currentTimeMillis() + 5_000L
+            var ayerText = ""
+            while (System.currentTimeMillis() < deadlineAyer) {
+                scenario.onActivity { activity ->
+                    ayerText = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                }
+                if (ayerText.contains("40.00")) break
+                Thread.sleep(100)
+            }
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val periodText = activity.findViewById<TextView>(R.id.tv_events_period).text.toString()
+                val summaryText = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                assertTrue(periodText.contains("Ayer"))
+                assertTrue(summaryText.contains("1 pago"))
+                assertTrue(summaryText.contains("S/ 40.00"))
+                assertTrue(!summaryText.contains("sin monto"))
+
+                val ayerFecha = Instant.ofEpochMilli(ayerInicio)
+                    .atZone(CalculadoraFiltroPagos.ZONA_LIMA)
+                    .toLocalDate()
+                val hoyFecha = Instant.ofEpochMilli(hoyInicio)
+                    .atZone(CalculadoraFiltroPagos.ZONA_LIMA)
+                    .toLocalDate()
+                activity.aplicarFiltro(
+                    PeriodoFiltro.Rango(
+                        inicio = LocalDateTime.of(ayerFecha.year, ayerFecha.monthValue, ayerFecha.dayOfMonth, 0, 0),
+                        fin = LocalDateTime.of(hoyFecha.year, hoyFecha.monthValue, hoyFecha.dayOfMonth, 23, 59)
+                    )
+                )
+            }
+
+            val deadlineRango = System.currentTimeMillis() + 5_000L
+            var rangoText = ""
+            while (System.currentTimeMillis() < deadlineRango) {
+                scenario.onActivity { activity ->
+                    rangoText = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                }
+                if (rangoText.contains("65.50")) break
+                Thread.sleep(100)
+            }
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val summaryText = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                assertTrue(summaryText.contains("3 pagos"))
+                assertTrue(summaryText.contains("S/ 65.50"))
+                assertTrue(summaryText.contains("1 sin monto"))
+            }
+        }
+    }
+
+    @Test
+    fun rotacionConservaFiltroAyerYRangoSeleccionado() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+        val hoyInicio = inicioHoyLimaMs()
+        val ayerInicio = hoyInicio - 24L * 60L * 60L * 1000L
+
+        runBlocking {
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-rot-ayer",
+                    notifKey = "k-ra",
+                    postTime = ayerInicio + 3_600_000L,
+                    remitente = "Cliente Ayer",
+                    monto = "33.30",
+                    textoCrudo = "Cliente Ayer te envio S/ 33.30",
+                    estado = EstadoPago.PUBLICADO,
+                    guardadoEn = ayerInicio + 3_600_000L
+                )
+            )
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-rot-hoy",
+                    notifKey = "k-rh",
+                    postTime = hoyInicio + 3_600_000L,
+                    remitente = "Cliente Hoy",
+                    monto = "11.10",
+                    textoCrudo = "Cliente Hoy te envio S/ 11.10",
+                    estado = EstadoPago.PENDIENTE,
+                    guardadoEn = hoyInicio + 3_600_000L
+                )
+            )
+        }
+
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                activity.findViewById<Button>(R.id.btn_filter_yesterday).performClick()
+            }
+            esperarTexto(scenario, R.id.tv_events_count, "33.30")
+
+            scenario.recreate()
+            instrumentation.waitForIdleSync()
+            esperarTexto(scenario, R.id.tv_events_count, "33.30")
+
+            scenario.onActivity { activity ->
+                assertTrue(activity.findViewById<TextView>(R.id.tv_events_period).text.toString().contains("Ayer"))
+                assertTrue(activity.findViewById<Button>(R.id.btn_filter_yesterday).isSelected)
+
+                val ayerFecha = Instant.ofEpochMilli(ayerInicio).atZone(CalculadoraFiltroPagos.ZONA_LIMA).toLocalDate()
+                val hoyFecha = Instant.ofEpochMilli(hoyInicio).atZone(CalculadoraFiltroPagos.ZONA_LIMA).toLocalDate()
+                activity.aplicarFiltro(
+                    PeriodoFiltro.Rango(
+                        inicio = LocalDateTime.of(ayerFecha.year, ayerFecha.monthValue, ayerFecha.dayOfMonth, 0, 0),
+                        fin = LocalDateTime.of(hoyFecha.year, hoyFecha.monthValue, hoyFecha.dayOfMonth, 23, 59)
+                    )
+                )
+            }
+            esperarTexto(scenario, R.id.tv_events_count, "44.40")
+
+            scenario.recreate()
+            instrumentation.waitForIdleSync()
+            esperarTexto(scenario, R.id.tv_events_count, "44.40")
+
+            scenario.onActivity { activity ->
+                assertTrue(activity.findViewById<Button>(R.id.btn_filter_range).isSelected)
+                assertTrue(activity.findViewById<TextView>(R.id.tv_events_count).text.toString().contains("2 pagos"))
+            }
+        }
+    }
+
+    @Test
+    fun hoyCambiaAlNuevoDiaAlCruzarMedianocheLimaConPantallaAbiertaYEnOnResume() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+
+        val antesMedianoche = ZonedDateTime.of(2026, 12, 7, 23, 59, 59, 0, CalculadoraFiltroPagos.ZONA_LIMA)
+            .toInstant().toEpochMilli()
+        val despuesMedianoche = ZonedDateTime.of(2026, 12, 8, 0, 0, 5, 0, CalculadoraFiltroPagos.ZONA_LIMA)
+            .toInstant().toEpochMilli()
+
+        runBlocking {
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-dia-7",
+                    notifKey = "k-d7",
+                    postTime = ZonedDateTime.of(2026, 12, 7, 23, 30, 0, 0, CalculadoraFiltroPagos.ZONA_LIMA)
+                        .toInstant().toEpochMilli(),
+                    remitente = "Cliente Dia 7",
+                    monto = "18.00",
+                    textoCrudo = "Dia 7",
+                    estado = EstadoPago.PUBLICADO,
+                    guardadoEn = antesMedianoche
+                )
+            )
+            dao.insertarSiNoExiste(
+                PagoEntity(
+                    clave = "clave-dia-8",
+                    notifKey = "k-d8",
+                    postTime = ZonedDateTime.of(2026, 12, 8, 0, 0, 2, 0, CalculadoraFiltroPagos.ZONA_LIMA)
+                        .toInstant().toEpochMilli(),
+                    remitente = "Cliente Dia 8",
+                    monto = "22.50",
+                    textoCrudo = "Dia 8",
+                    estado = EstadoPago.PENDIENTE,
+                    guardadoEn = despuesMedianoche
+                )
+            )
+        }
+
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            var relojSimulado = antesMedianoche
+            scenario.onActivity { activity ->
+                activity.relojMs = { relojSimulado }
+                activity.actualizarDiaSiCambio()
+                // Reiniciar ciclo de observacion con el reloj antes de medianoche.
+                activity.aplicarFiltro(PeriodoFiltro.Ayer)
+                activity.aplicarFiltro(PeriodoFiltro.Hoy)
+            }
+            esperarTexto(scenario, R.id.tv_events_period, "07/12/2026")
+            esperarTexto(scenario, R.id.tv_events_count, "18.00")
+
+            // Avanzar mas alla de medianoche mientras la pantalla sigue abierta y volver a onResume (sin onStop/onStart).
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.STARTED)
+            relojSimulado = despuesMedianoche
+            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+            esperarTexto(scenario, R.id.tv_events_period, "08/12/2026")
+            esperarTexto(scenario, R.id.tv_events_count, "22.50")
+
+            scenario.onActivity { activity ->
+                val summary = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                assertTrue(summary.contains("1 pago"))
+                assertTrue(summary.contains("S/ 22.50"))
+            }
+        }
+    }
+
+    @Test
+    fun rangoInvalidoMuestraAvisoYConservaFiltroPrevio() {
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                activity.findViewById<Button>(R.id.btn_filter_yesterday).performClick()
+            }
+            esperarTexto(scenario, R.id.tv_events_period, "Ayer")
+
+            var aplicado = true
+            scenario.onActivity { activity ->
+                val inicio = LocalDateTime.of(2026, 12, 7, 15, 0)
+                val fin = LocalDateTime.of(2026, 12, 7, 10, 0)
+                aplicado = activity.confirmarRangoSeleccionado(inicio, fin)
+            }
+
+            assertFalse("Un rango invalido no debe aplicarse", aplicado)
+            scenario.onActivity { activity ->
+                assertTrue(activity.findViewById<Button>(R.id.btn_filter_yesterday).isSelected)
+                assertFalse(activity.findViewById<Button>(R.id.btn_filter_range).isSelected)
+                assertTrue(activity.findViewById<TextView>(R.id.tv_events_period).text.toString().contains("Ayer"))
+            }
+        }
+    }
+
+    @Test
+    fun consultaDe10DiasConVariosMilesDePagosSinLimite500YSumaExacta() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dao = LectorYapeDatabase.getInstance(context).pagoDao()
+        val hoyInicio = inicioHoyLimaMs()
+        val hace10Dias = hoyInicio - 9L * 24L * 60L * 60L * 1000L
+        val totalPagos = 2_500
+
+        runBlocking {
+            for (i in 1..totalPagos) {
+                val postTime = hace10Dias + i * 60_000L
+                dao.insertarSiNoExiste(
+                    PagoEntity(
+                        clave = "clave-perf-$i",
+                        notifKey = "k-p-$i",
+                        postTime = postTime,
+                        remitente = "Cliente $i",
+                        monto = "10.50",
+                        textoCrudo = "Cliente $i te envio S/ 10.50",
+                        estado = EstadoPago.PUBLICADO,
+                        guardadoEn = postTime
+                    )
+                )
+            }
+        }
+
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val inicioFecha = Instant.ofEpochMilli(hace10Dias).atZone(CalculadoraFiltroPagos.ZONA_LIMA).toLocalDate()
+                val finFecha = Instant.ofEpochMilli(hoyInicio).atZone(CalculadoraFiltroPagos.ZONA_LIMA).toLocalDate()
+                activity.aplicarFiltro(
+                    PeriodoFiltro.Rango(
+                        inicio = LocalDateTime.of(inicioFecha.year, inicioFecha.monthValue, inicioFecha.dayOfMonth, 0, 0),
+                        fin = LocalDateTime.of(finFecha.year, finFecha.monthValue, finFecha.dayOfMonth, 23, 59)
+                    )
+                )
+            }
+
+            esperarTexto(scenario, R.id.tv_events_count, "26250.00", timeoutMs = 10_000L)
+            instrumentation.waitForIdleSync()
+
+            scenario.onActivity { activity ->
+                val rv = activity.findViewById<RecyclerView>(R.id.rv_events)
+                assertEquals(totalPagos, rv.adapter?.itemCount)
+                val summary = activity.findViewById<TextView>(R.id.tv_events_count).text.toString()
+                assertTrue(summary.contains("2500 pagos"))
+                assertTrue(summary.contains("S/ 26250.00"))
+            }
+        }
+    }
+
+    private fun esperarTexto(
+        scenario: ActivityScenario<VisorEventosActivity>,
+        viewId: Int,
+        subcadena: String,
+        timeoutMs: Long = 5_000L
+    ) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        var ultimoTexto = ""
+        while (System.currentTimeMillis() < deadline) {
+            scenario.onActivity { activity ->
+                ultimoTexto = activity.findViewById<TextView>(viewId).text.toString()
+            }
+            if (ultimoTexto.contains(subcadena)) return
+            Thread.sleep(100)
+        }
+        assertTrue("Se esperaba '$subcadena' en viewId=$viewId, pero fue '$ultimoTexto'", ultimoTexto.contains(subcadena))
     }
 
     private fun VisorEventosActivity.findViewHolderTarget(position: Int): RecyclerView.ViewHolder {
