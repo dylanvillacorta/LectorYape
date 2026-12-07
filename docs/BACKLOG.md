@@ -113,3 +113,8 @@ activos; los archivos compartidos de AGENTS.md §6 obligan a secuenciar.
 
 Al completar B23, actualizar `release/v0.1.0` (PR #1) desde `develop` según `AGENTS.md` secciones 3 y 8 y presentar la
 Puerta de producción (G1).
+
+## v0.2.0
+
+- [x] **B24 — App: retraso de 10 s al borrar notificación, envío inmediato y filtros del visor.** Retraso de 10 s antes de cancelar la notificación de Yape tras guardar en Room, publicación expedita e inmediata en WorkManager (`setExpedited` + `getForegroundInfo`) y filtros `Hoy`, `Ayer` y `Rango` (fecha y hora con minutos) con cantidad y suma en soles en el visor. Dep.: ninguna. Par.: B25.
+- [x] **B25 — Servidor: stream SSE en tiempo real.** `GET /v1/pagos/stream` con Server-Sent Events (`Last-Event-ID` igual a `seq`), despertar por Postgres `LISTEN`/`NOTIFY` con respaldo cada 15 s y límite configurable por `MAX_STREAMS_SSE` (por defecto 50). Dep.: ninguna. Par.: B24.
