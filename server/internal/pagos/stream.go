@@ -3,6 +3,7 @@ package pagos
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -33,10 +34,6 @@ func (h *Handler) StreamPagos(ctx context.Context, req api.StreamPagosRequestObj
 		return badRequestStream("El cursor debe ser mayor o igual a 0."), nil
 	}
 
-	if !h.tryAcquireStream() {
-		return serviceUnavailableStream("Se alcanzó el límite máximo de streams simultáneos."), nil
-	}
-
 	return &sseStreamResponse{
 		handler: h,
 		reqCtx:  ctx,
@@ -51,6 +48,11 @@ type sseStreamResponse struct {
 }
 
 func (s *sseStreamResponse) VisitStreamPagosResponse(w http.ResponseWriter) error {
+	// Adquirir el cupo al iniciar la respuesta SSE evita fugas si un middleware o fallo
+	// previo aborta antes de invocar VisitStreamPagosResponse.
+	if !s.handler.tryAcquireStream() {
+		return serviceUnavailableStream("Se alcanzó el límite máximo de streams simultáneos.").VisitStreamPagosResponse(w)
+	}
 	defer s.handler.releaseStream()
 
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -58,6 +60,9 @@ func (s *sseStreamResponse) VisitStreamPagosResponse(w http.ResponseWriter) erro
 	w.Header().Set("X-Accel-Buffering", "no")
 
 	rc := http.NewResponseController(w)
+	// Anula ReadTimeout de http.Server en esta conexión para que la lectura en segundo plano
+	// (detección de cierre del cliente) no cancele el contexto de la petición a los 15 s.
+	_ = rc.SetReadDeadline(time.Time{})
 	extendDeadline := func() {
 		// Extiende el plazo de escritura por evento/keepalive para que http.Server.WriteTimeout no corte el stream.
 		_ = rc.SetWriteDeadline(time.Now().Add(streamWriteDeadline))
@@ -69,7 +74,9 @@ func (s *sseStreamResponse) VisitStreamPagosResponse(w http.ResponseWriter) erro
 	if _, err := fmt.Fprintf(w, "retry: %d\n\n", streamRetryMillis); err != nil {
 		return nil
 	}
-	_ = rc.Flush()
+	if err := flushStream(rc); err != nil {
+		return nil
+	}
 
 	streamCtx, cancel := context.WithCancel(s.reqCtx)
 	defer cancel()
@@ -110,7 +117,9 @@ func (s *sseStreamResponse) VisitStreamPagosResponse(w http.ResponseWriter) erro
 				if _, err := fmt.Fprintf(w, "id: %d\nevent: pago\ndata: %s\n\n", p.Seq, payload); err != nil {
 					return false
 				}
-				_ = rc.Flush()
+				if err := flushStream(rc); err != nil {
+					return false
+				}
 				cursor = p.Seq
 			}
 			if !pagina.HayMas {
@@ -136,13 +145,25 @@ func (s *sseStreamResponse) VisitStreamPagosResponse(w http.ResponseWriter) erro
 				return nil
 			}
 		case <-keepaliveTicker.C:
+			if streamCtx.Err() != nil {
+				return nil
+			}
 			extendDeadline()
 			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
 				return nil
 			}
-			_ = rc.Flush()
+			if err := flushStream(rc); err != nil {
+				return nil
+			}
 		}
 	}
+}
+
+func flushStream(rc *http.ResponseController) error {
+	if err := rc.Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	return nil
 }
 
 func badRequestStream(detail string) api.StreamPagos400ApplicationProblemPlusJSONResponse {

@@ -50,13 +50,15 @@ func (s *strictServer) ObtenerEstado(ctx context.Context, req api.ObtenerEstadoR
 }
 
 type routerOptions struct {
-	sqlDB         *sql.DB
-	umbralEnLinea time.Duration
-	clock         func() time.Time
-	pagoSvc       pagos.PagoService
-	suscriptor    pagos.SuscriptorPagos
-	maxStreams    int
-	shutdownCtx   context.Context
+	sqlDB           *sql.DB
+	umbralEnLinea   time.Duration
+	clock           func() time.Time
+	pagoSvc         pagos.PagoService
+	suscriptor      pagos.SuscriptorPagos
+	maxStreams      int
+	shutdownCtx     context.Context
+	streamFallback  time.Duration
+	streamKeepalive time.Duration
 }
 
 type routerOption func(*routerOptions)
@@ -103,6 +105,13 @@ func withShutdownContext(ctx context.Context) routerOption {
 	}
 }
 
+func withStreamIntervals(fallback, keepalive time.Duration) routerOption {
+	return func(o *routerOptions) {
+		o.streamFallback = fallback
+		o.streamKeepalive = keepalive
+	}
+}
+
 func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pinger, entClient *ent.Client, opts ...routerOption) (http.Handler, error) {
 	var cfg routerOptions
 	for _, opt := range opts {
@@ -146,6 +155,9 @@ func newRouter(logger *slog.Logger, tokenApp, tokenLectura string, db health.Pin
 	}
 	if cfg.shutdownCtx != nil {
 		pagosOpts = append(pagosOpts, pagos.WithShutdownContext(cfg.shutdownCtx))
+	}
+	if cfg.streamFallback > 0 || cfg.streamKeepalive > 0 {
+		pagosOpts = append(pagosOpts, pagos.WithStreamIntervals(cfg.streamFallback, cfg.streamKeepalive))
 	}
 
 	pagoSvc := cfg.pagoSvc
