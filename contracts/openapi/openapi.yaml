@@ -170,6 +170,71 @@ paths:
         "403":
           $ref: "#/components/responses/Prohibido"
 
+  /v1/pagos/stream:
+    get:
+      operationId: streamPagos
+      tags:
+        - pagos
+      summary: Transmite pagos en tiempo real mediante Server-Sent Events (SSE)
+      description: |
+        Abre un flujo Server-Sent Events (`text/event-stream`) con todos los pagos posteriores al cursor
+        (`seq > cursor`), paginando internamente de a 100 al conectar, y luego emite cada pago nuevo en vivo
+        al confirmarse en la base de datos.
+        Si se envían tanto la cabecera `Last-Event-ID` como el parámetro `desde`, prevalece `Last-Event-ID`.
+        Requiere `tokenLectura`; usar `tokenApp` responde 403 y sin token o con token inválido responde 401.
+      security:
+        - tokenLectura: []
+      parameters:
+        - name: desde
+          in: query
+          required: false
+          description: Último número de secuencia procesado por el consumidor. Emite pagos con `seq > desde`.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+            default: 0
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: Cursor de reconexión estándar SSE (último `seq` recibido). Si está presente, prevalece sobre `desde`.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+      responses:
+        "200":
+          description: |
+            Flujo Server-Sent Events (`text/event-stream`).
+            Al iniciar envía `retry: 3000`. Cada pago se emite con `id: <seq>`, `event: pago` y `data: <JSON de Pago>`
+            (mismo esquema que los elementos de `GET /v1/pagos`). Cada 20 segundos sin eventos envía un comentario
+            de keepalive `: ping`.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/CacheControlNoStore"
+            X-Accel-Buffering:
+              description: Desactiva el buffering en proxies inversos como nginx (`no`).
+              required: false
+              schema:
+                type: string
+                enum:
+                  - "no"
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Secuencia de eventos SSE:
+                  `retry: 3000` al inicio, `: ping` cada 20 s de inactividad, y eventos `id: <seq>\nevent: pago\ndata: <Pago JSON>\n\n`.
+        "400":
+          $ref: "#/components/responses/SolicitudInvalida"
+        "401":
+          $ref: "#/components/responses/NoAutorizado"
+        "403":
+          $ref: "#/components/responses/Prohibido"
+        "503":
+          $ref: "#/components/responses/NoDisponible"
+
   /v1/latidos:
     post:
       operationId: registrarLatido

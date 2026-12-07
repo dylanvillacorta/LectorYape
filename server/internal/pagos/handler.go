@@ -4,18 +4,100 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/dylanvillacorta/lectoryape/server/internal/generated/api"
 )
 
+// HandlerOption configura opciones adicionales del handler de pagos.
+type HandlerOption func(*Handler)
+
+// WithSuscriptor configura el suscriptor de notificaciones en vivo para SSE.
+func WithSuscriptor(s SuscriptorPagos) HandlerOption {
+	return func(h *Handler) {
+		h.suscriptor = s
+	}
+}
+
+// WithMaxStreams configura el límite máximo de streams SSE simultáneos.
+func WithMaxStreams(max int) HandlerOption {
+	return func(h *Handler) {
+		if max > 0 {
+			h.maxStreams = max
+		}
+	}
+}
+
+// WithShutdownContext configura el contexto de apagado del servidor para cerrar streams activos.
+func WithShutdownContext(ctx context.Context) HandlerOption {
+	return func(h *Handler) {
+		h.shutdownCtx = ctx
+	}
+}
+
+// WithStreamIntervals configura los intervalos de respaldo y keepalive para SSE (útil en pruebas).
+func WithStreamIntervals(fallback, keepalive time.Duration) HandlerOption {
+	return func(h *Handler) {
+		if fallback > 0 {
+			h.fallbackInterval = fallback
+		}
+		if keepalive > 0 {
+			h.keepaliveInterval = keepalive
+		}
+	}
+}
+
+// PagoService define las operaciones de negocio de pagos requeridas por el handler HTTP.
+type PagoService interface {
+	RegistrarPago(ctx context.Context, input RegistrarPagoInput) (api.ResultadoPago, error)
+	ListarPagos(ctx context.Context, desde int64, limite int32) (api.PaginaPagos, error)
+}
+
 // Handler atiende los endpoints de registro y consulta secuencial de pagos (/v1/pagos).
 type Handler struct {
-	svc *Service
+	svc               PagoService
+	suscriptor        SuscriptorPagos
+	shutdownCtx       context.Context
+	maxStreams        int
+	activeStreams     int
+	streamMu          sync.Mutex
+	fallbackInterval  time.Duration
+	keepaliveInterval time.Duration
 }
 
 // NewHandler construye el handler de pagos.
-func NewHandler(svc *Service) *Handler {
-	return &Handler{svc: svc}
+func NewHandler(svc PagoService, opts ...HandlerOption) *Handler {
+	h := &Handler{
+		svc:               svc,
+		maxStreams:        defaultMaxStreamsSSE,
+		fallbackInterval:  defaultStreamFallbackPeriod,
+		keepaliveInterval: defaultStreamKeepalivePeriod,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+	return h
+}
+
+func (h *Handler) tryAcquireStream() bool {
+	h.streamMu.Lock()
+	defer h.streamMu.Unlock()
+	if h.activeStreams >= h.maxStreams {
+		return false
+	}
+	h.activeStreams++
+	return true
+}
+
+func (h *Handler) releaseStream() {
+	h.streamMu.Lock()
+	if h.activeStreams > 0 {
+		h.activeStreams--
+	}
+	h.streamMu.Unlock()
 }
 
 // RegistrarPago registra un pago de Yape de forma idempotente.

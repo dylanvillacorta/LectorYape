@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dylanvillacorta/lectoryape/server/internal/pagos"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/config"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/database"
 	"github.com/dylanvillacorta/lectoryape/server/internal/shared/migrate"
@@ -65,6 +66,9 @@ func run(logger *slog.Logger) error {
 	sqlDB := database.OpenSQLDB(pool)
 	defer sqlDB.Close()
 
+	notificador := pagos.NewNotificadorPostgres(cfg.DatabaseURL, logger)
+	go notificador.Run(ctx)
+
 	router, err := newRouter(
 		logger,
 		cfg.TokenApp,
@@ -73,6 +77,9 @@ func run(logger *slog.Logger) error {
 		entClient,
 		withSQLDB(sqlDB),
 		withUmbralEnLinea(cfg.UmbralEnLinea),
+		withSuscriptor(notificador),
+		withMaxStreams(cfg.MaxStreamsSSE),
+		withShutdownContext(ctx),
 	)
 	if err != nil {
 		return fmt.Errorf("error al construir router: %w", err)
