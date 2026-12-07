@@ -240,7 +240,7 @@ class YapeNotificationListenerServiceTest {
             // La red de seguridad de onListenerConnected() debio cancelar la notificacion acumulada.
             assertTrue(
                 "La notificacion acumulada ($shellTagConnected) debio cancelarse en onListenerConnected",
-                esperarCondicion(timeoutMs = 10000) {
+                esperarCondicion(timeoutMs = 16000) {
                     !notificacionShellActiva(uiAutomation, shellTagConnected)
                 }
             )
@@ -272,7 +272,7 @@ class YapeNotificationListenerServiceTest {
                 "El listener debio procesar la notificacion simulada ($shellTagPosted)",
                 esperarCondicion(timeoutMs = 10000) { tagsProcesados.contains(shellTagPosted) }
             )
-            val shellCancelada = esperarCondicion(timeoutMs = 10000) {
+            val shellCancelada = esperarCondicion(timeoutMs = 16000) {
                 !notificacionShellActiva(uiAutomation, shellTagPosted)
             }
             assertTrue(
@@ -363,7 +363,7 @@ class YapeNotificationListenerServiceTest {
 
             assertTrue(
                 "La notificacion simulada ($shellTag) debio cancelarse tras guardarse en Room",
-                esperarCondicion(timeoutMs = 10000) {
+                esperarCondicion(timeoutMs = 16000) {
                     sbnCapturado.get() != null && !notificacionShellActiva(uiAutomation, shellTag)
                 }
             )
@@ -477,7 +477,7 @@ class YapeNotificationListenerServiceTest {
 
             assertTrue(
                 "La notificacion real ($shellTag) debio cancelarse tras guardarse en Room",
-                esperarCondicion(timeoutMs = 10000) {
+                esperarCondicion(timeoutMs = 16000) {
                     sbnCapturado.get() != null && !notificacionShellActiva(uiAutomation, shellTag)
                 }
             )
@@ -566,7 +566,7 @@ class YapeNotificationListenerServiceTest {
             )
             assertTrue(
                 "La notificacion PAQUETE_SIN_ESQUEMA ($shellTagSinEsquema) debio guardarse y cancelarse",
-                esperarCondicion(timeoutMs = 10000) {
+                esperarCondicion(timeoutMs = 16000) {
                     sbnSinEsquemaCapturado.get() != null &&
                         !notificacionShellActiva(uiAutomation, shellTagSinEsquema) &&
                         runBlocking { dao.obtenerPorEstadoOrdenado().size == 2 }
@@ -645,7 +645,7 @@ class YapeNotificationListenerServiceTest {
             // el resumen de grupo no genera fila extra y Android retira ranker_group sin errores.
             assertTrue(
                 "Las 4 notificaciones debieron guardarse y cancelarse sin contar ranker_group",
-                esperarCondicion(timeoutMs = 10000) {
+                esperarCondicion(timeoutMs = 16000) {
                     tags.none { notificacionShellActiva(uiAutomation, it) } &&
                         runBlocking { dao.obtenerPorEstadoOrdenado().size == 4 }
                 }
@@ -709,6 +709,11 @@ class YapeNotificationListenerServiceTest {
                         override suspend fun marcarPublicado(clave: String, seqServidor: Long, publicadoEn: Long): Int = 0
                         override suspend fun contarPorEstado(estado: EstadoPago): Int = 0
                         override fun observarRecientes(limite: Int): kotlinx.coroutines.flow.Flow<List<PagoEntity>> =
+                            kotlinx.coroutines.flow.emptyFlow()
+                        override fun observarPorRango(
+                            desdeMs: Long,
+                            hastaMs: Long
+                        ): kotlinx.coroutines.flow.Flow<List<PagoEntity>> =
                             kotlinx.coroutines.flow.emptyFlow()
                         override suspend fun borrarPublicadosAnterioresA(corteEnMs: Long): Int = 0
                     }
@@ -811,7 +816,7 @@ class YapeNotificationListenerServiceTest {
             )
             assertTrue(
                 "La red de seguridad debio cancelar la notificacion ($shellTag) tras guardarla",
-                esperarCondicion(timeoutMs = 10000) { !notificacionShellActiva(uiAutomation, shellTag) }
+                esperarCondicion(timeoutMs = 16000) { !notificacionShellActiva(uiAutomation, shellTag) }
             )
 
             val pendientes = runBlocking { db.pagoDao().obtenerPorEstadoOrdenado() }
@@ -977,7 +982,7 @@ class YapeNotificationListenerServiceTest {
             )
             assertTrue(
                 "El pago desde otra billetera debio cancelarse tras guardarse",
-                esperarCondicion(timeoutMs = 10000) {
+                esperarCondicion(timeoutMs = 16000) {
                     !notificacionShellActiva(uiAutomation, tagOtraBilletera) &&
                         runBlocking { dao.obtenerPorEstadoOrdenado().size == 1 }
                 }

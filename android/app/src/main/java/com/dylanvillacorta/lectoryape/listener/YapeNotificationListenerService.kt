@@ -63,6 +63,9 @@ class YapeNotificationListenerService : NotificationListenerService() {
     internal var cancelador: (String) -> Unit = { key -> cancelNotification(key) }
 
     @Volatile
+    internal var retrasoCancelacionMs: Long = LimpiadorNotificaciones.RETRASO_CANCELACION_MS
+
+    @Volatile
     internal var verificarPermisoRebind: () -> Boolean = { tieneAccesoANotificaciones() }
 
     @Volatile
@@ -241,7 +244,7 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 return
             }
 
-            coordinador.procesarYLimpiar(
+            coordinador.procesarYProgramarLimpieza(
                 packageName = sbn.packageName,
                 yapePackageName = BuildConfig.YAPE_PACKAGE_NAME,
                 allowShell = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
@@ -249,6 +252,8 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 isClearable = sbn.isClearable,
                 key = sbn.key,
                 postTime = sbn.postTime,
+                scope = serviceScope,
+                retrasoMs = retrasoCancelacionMs,
                 procesar = {
                     try {
                         procesador.procesar(sbn)
@@ -270,10 +275,10 @@ class YapeNotificationListenerService : NotificationListenerService() {
                         )
                         true
                     } catch (ex: SecurityException) {
-                        Log.e(LOG_TAG, "SecurityException al cancelar key=$key", ex)
+                        Log.w(LOG_TAG, "No se pudo cancelar key=$key: SecurityException", ex)
                         false
                     } catch (ex: Exception) {
-                        Log.e(LOG_TAG, "Error al cancelar key=$key: ${ex.javaClass.simpleName}", ex)
+                        Log.w(LOG_TAG, "No se pudo cancelar key=$key: ${ex.javaClass.simpleName}", ex)
                         false
                     }
                 },

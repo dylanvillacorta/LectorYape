@@ -1,6 +1,9 @@
 package com.dylanvillacorta.lectoryape.listener
 
 import android.service.notification.StatusBarNotification
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Resultado explicito del procesamiento de una notificacion antes de decidir su limpieza.
@@ -33,6 +36,7 @@ sealed interface DecisionLimpieza {
 object LimpiadorNotificaciones {
 
     const val FLAG_GROUP_SUMMARY = 0x00000200
+    const val RETRASO_CANCELACION_MS = 10_000L
 
     fun esResumenDeGrupo(flags: Int): Boolean {
         return (flags and FLAG_GROUP_SUMMARY) != 0
@@ -162,6 +166,7 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
 
     private val stripes = Array(16) { Any() }
     private val stateLock = Any()
+    private val programadas = HashSet<IdentidadNotificacion>()
     private val canceladasRecientes = object : LinkedHashMap<IdentidadNotificacion, Boolean>(
         maxRecientes,
         0.75f,
@@ -169,6 +174,102 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
     ) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<IdentidadNotificacion, Boolean>?): Boolean {
             return size > maxRecientes
+        }
+    }
+
+    /**
+     * Procesa la notificacion de inmediato (guardar en Room y encolar publicacion) y, solo tras
+     * confirmar el guardado, programa la cancelacion en [scope] tras [retrasoMs] sin bloquear el
+     * hilo actual ni retener el bloqueo de stripe durante la espera.
+     */
+    fun procesarYProgramarLimpieza(
+        packageName: String?,
+        yapePackageName: String,
+        allowShell: Boolean,
+        isOngoing: Boolean,
+        isClearable: Boolean,
+        key: String?,
+        postTime: Long,
+        scope: CoroutineScope,
+        retrasoMs: Long = LimpiadorNotificaciones.RETRASO_CANCELACION_MS,
+        procesar: () -> ResultadoProcesamiento,
+        alCancelar: (String) -> Boolean,
+        alOmitir: (String) -> Unit
+    ) {
+        if (!LimpiadorNotificaciones.esPaqueteEscuchado(packageName, yapePackageName, allowShell)) {
+            alOmitir("paquete no escuchado: ${packageName ?: "<null>"}")
+            return
+        }
+
+        if (key.isNullOrBlank()) {
+            LimpiadorNotificaciones.procesarYLimpiar(
+                packageName = packageName,
+                yapePackageName = yapePackageName,
+                allowShell = allowShell,
+                isOngoing = isOngoing,
+                isClearable = isClearable,
+                key = key,
+                procesar = procesar,
+                alCancelar = { alCancelar(it) },
+                alOmitir = alOmitir
+            )
+            return
+        }
+
+        val identidad = IdentidadNotificacion(key = key, postTime = postTime)
+        val stripeLock = stripes[(identidad.hashCode() and Int.MAX_VALUE) % stripes.size]
+        var debeProgramar = false
+
+        synchronized(stripeLock) {
+            val yaGestionada = synchronized(stateLock) {
+                canceladasRecientes.containsKey(identidad) || programadas.contains(identidad)
+            }
+            if (yaGestionada) {
+                alOmitir("notificacion ya procesada o con cancelacion programada")
+                return
+            }
+
+            LimpiadorNotificaciones.procesarYLimpiar(
+                packageName = packageName,
+                yapePackageName = yapePackageName,
+                allowShell = allowShell,
+                isOngoing = isOngoing,
+                isClearable = isClearable,
+                key = key,
+                procesar = procesar,
+                alCancelar = {
+                    if (retrasoMs <= 0L) {
+                        if (alCancelar(it)) {
+                            synchronized(stateLock) {
+                                canceladasRecientes[identidad] = true
+                            }
+                        }
+                    } else {
+                        synchronized(stateLock) {
+                            programadas.add(identidad)
+                        }
+                        debeProgramar = true
+                    }
+                },
+                alOmitir = alOmitir
+            )
+        }
+
+        if (debeProgramar) {
+            val job = scope.launch {
+                delay(retrasoMs)
+                val cancelacionExitosa = alCancelar(key)
+                synchronized(stateLock) {
+                    if (cancelacionExitosa) {
+                        canceladasRecientes[identidad] = true
+                    }
+                }
+            }
+            job.invokeOnCompletion {
+                synchronized(stateLock) {
+                    programadas.remove(identidad)
+                }
+            }
         }
     }
 
