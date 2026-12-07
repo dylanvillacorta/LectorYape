@@ -17,11 +17,24 @@
     <string name="btn_open_events">Ver pagos capturados</string>
     <string name="title_visor_eventos">Pagos capturados</string>
     <string name="btn_back">Volver</string>
-    <string name="events_empty">No hay pagos registrados todavía.</string>
+    <string name="events_empty">No hay pagos registrados en este periodo.</string>
     <plurals name="events_count_format">
-        <item quantity="one">Mostrando %1$d pago reciente</item>
-        <item quantity="other">Mostrando %1$d pagos recientes</item>
+        <item quantity="one">%1$d pago</item>
+        <item quantity="other">%1$d pagos</item>
     </plurals>
+    <string name="events_filter_today">Hoy</string>
+    <string name="events_filter_yesterday">Ayer</string>
+    <string name="events_filter_range">Rango</string>
+    <string name="events_period_format">Periodo: %1$s</string>
+    <string name="events_summary_format">Total: %1$s · S/ %2$s</string>
+    <string name="events_summary_with_unpriced_format">Total: %1$s · S/ %2$s (%3$d sin monto)</string>
+    <string name="events_retention_help">Los pagos ya publicados se conservan %1$d días en el teléfono.</string>
+    <string name="events_range_start_date_title">Fecha de inicio</string>
+    <string name="events_range_start_time_title">Hora de inicio</string>
+    <string name="events_range_end_date_title">Fecha de fin</string>
+    <string name="events_range_end_time_title">Hora de fin</string>
+    <string name="events_range_invalid_title">Rango inválido</string>
+    <string name="events_range_invalid_message">La fecha y hora de inicio deben ser menores o iguales que las de fin.</string>
     <string name="last_publish_error_format">Último error de publicación (HTTP %1$d, %2$s): %3$s</string>
     <string name="payment_sender_unknown">Remitente no detectado</string>
     <string name="payment_status_pending">Pendiente</string>

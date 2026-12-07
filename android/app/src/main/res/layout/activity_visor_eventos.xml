@@ -28,12 +28,58 @@
             android:textStyle="bold" />
     </LinearLayout>
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal">
+
+        <Button
+            android:id="@+id/btn_filter_today"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/events_filter_today" />
+
+        <Button
+            android:id="@+id/btn_filter_yesterday"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:text="@string/events_filter_yesterday" />
+
+        <Button
+            android:id="@+id/btn_filter_range"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:text="@string/events_filter_range" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_events_period"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
     <TextView
         android:id="@+id/tv_events_count"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="2dp"
         android:textSize="13sp" />
+
+    <TextView
+        android:id="@+id/tv_events_retention_help"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:textColor="@color/pago_texto_secundario"
+        android:textSize="12sp" />
 
     <TextView
         android:id="@+id/tv_last_publish_error"

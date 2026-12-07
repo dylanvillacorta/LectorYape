@@ -1,5 +1,6 @@
 package com.dylanvillacorta.lectoryape.sync
 
+import com.dylanvillacorta.lectoryape.data.PagoEntity
 import java.time.Instant
 import java.time.ZoneId
 
@@ -23,7 +24,7 @@ class LimpiadorPagosLocales(
     }
 
     companion object {
-        const val DIAS_RETENCION: Long = 10L
+        const val DIAS_RETENCION: Long = PagoEntity.DIAS_RETENCION_PUBLICADOS
         const val RETENCION_MS: Long = DIAS_RETENCION * 24L * 60L * 60L * 1000L
         val ZONA_LIMA: ZoneId = ZoneId.of("America/Lima")
 

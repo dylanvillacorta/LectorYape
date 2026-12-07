@@ -21,19 +21,23 @@ object FormateadorEventoPago {
             .format(FORMATTER_FECHA_LIMA)
     }
 
-    fun formatearMontoSoles(montoCrudo: String?): String {
-        val raw = montoCrudo?.trim() ?: return "S/ --"
-        if (raw.isEmpty()) return "S/ --"
+    fun parsearMonto(montoCrudo: String?): BigDecimal? {
+        val raw = montoCrudo?.trim() ?: return null
+        if (raw.isEmpty()) return null
         val limpio = if (raw.contains('.')) {
             raw.replace(",", "")
         } else {
             raw.replace(",", ".")
         }
         return try {
-            val valor = BigDecimal(limpio).setScale(2, RoundingMode.HALF_UP)
-            "S/ ${valor.toPlainString()}"
+            BigDecimal(limpio).setScale(2, RoundingMode.HALF_UP)
         } catch (_: NumberFormatException) {
-            "S/ --"
+            null
         }
+    }
+
+    fun formatearMontoSoles(montoCrudo: String?): String {
+        val valor = parsearMonto(montoCrudo) ?: return "S/ --"
+        return "S/ ${valor.toPlainString()}"
     }
 }
