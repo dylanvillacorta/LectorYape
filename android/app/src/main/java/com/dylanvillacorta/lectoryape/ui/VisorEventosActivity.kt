@@ -25,10 +25,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
@@ -51,6 +56,7 @@ class VisorEventosActivity : Activity() {
     private lateinit var btnRango: Button
 
     private val filtroFlow = MutableStateFlow<PeriodoFiltro>(PeriodoFiltro.Hoy)
+    private val diaActualFlow = MutableStateFlow(LocalDate.now(CalculadoraFiltroPagos.ZONA_LIMA))
     private var observacionScope: CoroutineScope? = null
 
     internal var relojMs: () -> Long = { System.currentTimeMillis() }
@@ -110,20 +116,26 @@ class VisorEventosActivity : Activity() {
         observacionScope?.cancel()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         observacionScope = scope
+        diaActualFlow.value = fechaLimaActual()
         val pagoDao = LectorYapeDatabase.getInstance(this).pagoDao()
 
         scope.launch {
             launch {
-                filtroFlow
-                    .flatMapLatest { periodo ->
-                        val rango = CalculadoraFiltroPagos.calcularRango(periodo, relojMs())
+                combine(filtroFlow, diaActualFlow) { periodo, _ ->
+                    CalculadoraFiltroPagos.calcularRango(periodo, relojMs())
+                }
+                    .distinctUntilChanged()
+                    .flatMapLatest { rango ->
                         pagoDao.observarPorRango(rango.desdeMs, rango.hastaMs)
-                            .map { pagos -> rango to pagos }
+                            .map { pagos ->
+                                val resumen = CalculadoraFiltroPagos.calcularResumen(pagos)
+                                Triple(rango, pagos, resumen)
+                            }
                     }
-                    .collectLatest { (rango, pagos) ->
+                    .flowOn(Dispatchers.Default)
+                    .collectLatest { (rango, pagos, resumen) ->
                         adapter.submitList(pagos)
                         periodView.text = getString(R.string.events_period_format, rango.etiqueta)
-                        val resumen = CalculadoraFiltroPagos.calcularResumen(pagos)
                         val cantidadTexto = resources.getQuantityString(
                             R.plurals.events_count_format,
                             resumen.cantidad,
@@ -147,10 +159,43 @@ class VisorEventosActivity : Activity() {
                     }
             }
             launch {
+                while (isActive) {
+                    val ahora = relojMs()
+                    val hoy = Instant.ofEpochMilli(ahora)
+                        .atZone(CalculadoraFiltroPagos.ZONA_LIMA)
+                        .toLocalDate()
+                    val proximaMedianocheMs = hoy.plusDays(1)
+                        .atStartOfDay(CalculadoraFiltroPagos.ZONA_LIMA)
+                        .toInstant()
+                        .toEpochMilli()
+                    val esperaMs = (proximaMedianocheMs - ahora + 50L).coerceAtLeast(1_000L)
+                    delay(esperaMs)
+                    actualizarDiaSiCambio()
+                }
+            }
+            launch {
                 configuracionLocal.observarUltimoErrorPublicacion().collectLatest { error ->
                     mostrarUltimoError(error)
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        actualizarDiaSiCambio()
+    }
+
+    private fun fechaLimaActual(): LocalDate {
+        return Instant.ofEpochMilli(relojMs())
+            .atZone(CalculadoraFiltroPagos.ZONA_LIMA)
+            .toLocalDate()
+    }
+
+    internal fun actualizarDiaSiCambio() {
+        val hoy = fechaLimaActual()
+        if (diaActualFlow.value != hoy) {
+            diaActualFlow.value = hoy
         }
     }
 
@@ -170,6 +215,19 @@ class VisorEventosActivity : Activity() {
     internal fun aplicarFiltro(periodo: PeriodoFiltro) {
         filtroFlow.value = periodo
         actualizarEstadoBotonesFiltro(periodo)
+    }
+
+    internal fun confirmarRangoSeleccionado(inicio: LocalDateTime, fin: LocalDateTime): Boolean {
+        if (!CalculadoraFiltroPagos.esRangoValido(inicio, fin)) {
+            AlertDialog.Builder(this)
+                .setTitle(R.string.events_range_invalid_title)
+                .setMessage(R.string.events_range_invalid_message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+            return false
+        }
+        aplicarFiltro(PeriodoFiltro.Rango(inicio, fin))
+        return true
     }
 
     private fun actualizarEstadoBotonesFiltro(periodo: PeriodoFiltro) {
@@ -235,15 +293,7 @@ class VisorEventosActivity : Activity() {
                         minutoInicial = finBase.minute
                     ) { horaFin, minutoFin ->
                         val fin = LocalDateTime.of(fechaFin, LocalTime.of(horaFin, minutoFin))
-                        if (!CalculadoraFiltroPagos.esRangoValido(inicio, fin)) {
-                            AlertDialog.Builder(this)
-                                .setTitle(R.string.events_range_invalid_title)
-                                .setMessage(R.string.events_range_invalid_message)
-                                .setPositiveButton(android.R.string.ok, null)
-                                .show()
-                        } else {
-                            aplicarFiltro(PeriodoFiltro.Rango(inicio, fin))
-                        }
+                        confirmarRangoSeleccionado(inicio, fin)
                     }
                 }
             }
