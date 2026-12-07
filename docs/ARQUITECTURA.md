@@ -10,7 +10,8 @@ este documento en cuanto exista. Dependencias aprobadas: [DEPENDENCIAS.md](DEPEN
 App Android de uso interno (instalación directa del APK, un solo equipo con Android 13, casi stock y con poca RAM) que
 lee las notificaciones de pago de Yape, guarda cada pago en local, lo publica sin duplicados a un servidor propio y
 limpia las notificaciones ya procesadas para que Yape vuelva a sonar. El servidor expone los pagos y el estado del
-lector a otros servicios (el primero, el sistema de ventas) por HTTP de consulta.
+lector a otros servicios (el primero, el sistema de ventas) por HTTP de consulta y streaming en tiempo real mediante
+Server-Sent Events (SSE).
 
 Fuera de alcance hoy: Play Store, varios equipos (el diseño ya incluye `device_id` para permitirlo), webhooks,
 WebSocket, brokers de mensajes y cualquier lógica de ventas o conciliación (vive en el sistema de ventas).
@@ -193,7 +194,7 @@ logs.
 | Token | Variable | Lo usa | Permite |
 | :--- | :--- | :--- | :--- |
 | App | `TOKEN_APP` | El teléfono | `POST /v1/pagos`, `POST /v1/latidos` |
-| Lectura | `TOKEN_LECTURA` | Sistema de ventas y otros consumidores | `GET /v1/pagos`, `GET /v1/estado` |
+| Lectura | `TOKEN_LECTURA` | Sistema de ventas y otros consumidores | `GET /v1/pagos`, `GET /v1/pagos/stream`, `GET /v1/estado` |
 
 Un token de un tipo en un endpoint del otro responde `403`. Sin token o token inválido: `401`.
 
@@ -205,6 +206,7 @@ Un token de un tipo en un endpoint del otro responde `403`. Sin token o token in
 | `POST /v1/pagos` | app | `201` nuevo, `200` duplicado, ambos con `{"seq":N,"duplicado":bool}`; `400`, `401`, `403` |
 | `POST /v1/latidos` | app | `204`; `400`, `401`, `403` |
 | `GET /v1/pagos?desde=<seq>&limite=<n>` | lectura | `200 {"pagos":[...],"siguiente":N,"hay_mas":bool}`; `400`, `401`, `403` |
+| `GET /v1/pagos/stream?desde=<seq>` | lectura | `200 text/event-stream` (SSE en vivo); `400`, `401`, `403`, `503` |
 | `GET /v1/estado` | lectura | `200` (4.6); `401`, `403` |
 
 Todas las respuestas del servidor (incluidas `/health` y los errores RFC 7807) llevan la cabecera
@@ -219,6 +221,25 @@ clave ya existe, responde `200` con el `seq` existente sin insertar otra fila ni
 devuelve también `codigo` y `esquema`.
 
 Parámetros de `GET /v1/pagos`: `desde` entero ≥ 0 (por defecto 0), `limite` entero 1–100 (por defecto 100).
+
+**Tiempo real (`GET /v1/pagos/stream`, SSE):**
+
+- Acepta `desde` (entero ≥ 0, por defecto `0`) o la cabecera `Last-Event-ID` (entero ≥ 0); si vienen ambos, prevalece
+  `Last-Event-ID`.
+- Al conectar, envía `retry: 3000`, luego emite todos los pagos con `seq > cursor` paginando internamente de a 100, y
+  después queda escuchando en vivo. Cada pago se emite con `id: <seq>`, `event: pago` y `data: <JSON de Pago>` (mismo
+  esquema que un elemento de `GET /v1/pagos`), haciendo flush tras cada evento.
+- **Mecanismo `LISTEN`/`NOTIFY`:** dentro de la misma transacción de inserción de un pago nuevo en `POST /v1/pagos`
+  (nunca en duplicados), el servidor ejecuta `pg_notify('pagos_nuevos', '<seq>')`. Un único oyente por proceso con
+  conexión dedicada (`pgx`) y reconexión con backoff exponencial reparte la señal a los streams abiertos; al despertar,
+  cada stream consulta la base con `seq > cursor ORDER BY seq` (nunca emite desde memoria ni desde la carga de
+  `NOTIFY`), preservando la invariante de secuencia sin saltos (4.5) y funcionando entre varias réplicas.
+- **Respaldo y keepalive:** cada stream consulta la base cada 15 s por si se pierde una notificación, y envía un
+  comentario `: ping` cada 20 s. Extiende el plazo de escritura por evento/keepalive mediante `http.ResponseController`
+  para que el `WriteTimeout` de `http.Server` (15 s) no corte el stream sin quitarlo a los demás endpoints.
+- **Cabeceras y cierre:** `Content-Type: text/event-stream`, `Cache-Control: no-store`, `X-Accel-Buffering: no`. Se
+  cierra limpiamente cuando el cliente cancela o al apagar el servidor. Limite configurable de streams simultáneos
+  (`MAX_STREAMS_SSE`, por defecto `50`; al superarlo responde `503` con error RFC 7807).
 
 ### 4.4 Modelo de datos
 
@@ -313,8 +334,8 @@ devuelto (o `desde` si la página está vacía) y `hay_mas` indica si existe alg
 ```
 
 `en_linea` es `true` si el último latido tiene menos de `UMBRAL_EN_LINEA` (por defecto 15 minutos, es decir, tres
-latidos perdidos). El consumidor vigila al lector consultando `GET /v1/estado` por HTTP; un webhook o socket futuro se
-podrá agregar en el servidor sin cambiar la app.
+latidos perdidos). El consumidor vigila al lector consultando `GET /v1/estado` por HTTP; para recibir pagos en vivo usa
+`GET /v1/pagos/stream` (SSE). Un webhook o WebSocket futuro sigue fuera de alcance hoy.
 
 ### 4.7 Configuración
 
@@ -325,6 +346,7 @@ podrá agregar en el servidor sin cambiar la app.
 | `TOKEN_APP` | — (obligatoria) | Token del teléfono |
 | `TOKEN_LECTURA` | — (obligatoria) | Token de los consumidores |
 | `UMBRAL_EN_LINEA` | `15m` | Umbral de `en_linea` |
+| `MAX_STREAMS_SSE` | `50` | Máximo de streams SSE simultáneos en `GET /v1/pagos/stream` (`503` al superarlo) |
 
 El servidor no arranca si falta una variable obligatoria o si los dos tokens son iguales.
 
@@ -333,19 +355,24 @@ El servidor no arranca si falta una variable obligatoria o si los dos tokens son
 Guía completa para integrar un consumidor (acceso, token, endpoints, modelo, errores, ejemplos y diagrama):
 [API.md](API.md). Resumen:
 
-El consumidor no necesita saber qué está pendiente: guarda **un solo cursor** (el último `seq` procesado) y pregunta
-por lo que hay después.
+El consumidor no necesita saber qué está pendiente: guarda **un solo cursor** (el último `seq` procesado) y recibe o
+pregunta por lo que hay después.
 
-1. Cada 5–10 segundos: `GET /v1/pagos?desde=<cursor>&limite=100` con el token de lectura. Una sola petición trae hasta
-   100 pagos completos, sin N+1.
-2. En **una transacción** de su propia base: insertar los pagos de la página en su tabla de yapes, con índice único
+1. **Canal principal en tiempo real:** conectar a `GET /v1/pagos/stream` con el token de lectura y `Last-Event-ID: <cursor>`
+   (o `?desde=<cursor>`). Por cada evento `pago` recibido, ejecutar en **una sola transacción** de su propia base:
+   `INSERT ... ON CONFLICT (clave) DO NOTHING` y actualizar el cursor a `pago.seq`.
+2. **Respaldo por consulta periódica:** ante cortes de red o si no se mantiene una conexión SSE abierta, consultar
+   `GET /v1/pagos?desde=<cursor>&limite=100` (cada 5–10 segundos si no hay stream, o más espaciado como respaldo del
+   stream). Una sola petición trae hasta 100 pagos completos, sin N+1.
+3. En **una transacción** de su propia base: insertar los pagos de la página en su tabla de yapes, con índice único
    sobre la clave de idempotencia (`INSERT ... ON CONFLICT (clave) DO NOTHING`), y actualizar el cursor a
    `siguiente`.
-3. Si `hay_mas` es `true`, pedir la siguiente página enseguida; si no, esperar al siguiente ciclo.
-4. Si se cae antes del `COMMIT`, el cursor no avanzó: vuelve a pedir la misma página y el índice único descarta lo que
-   ya tenía. Nunca hay dos registros del mismo yape y nunca se reprocesa más de una página.
-5. El consumidor vigila al lector consultando `GET /v1/estado` por HTTP para saber si está en línea y si va al día
-   (`ultimo_seq` frente a su cursor). Un webhook o socket futuro se podrá agregar en el servidor sin cambiar la app.
+4. Si `hay_mas` es `true`, pedir la siguiente página enseguida; si no, esperar al siguiente ciclo.
+5. Si se cae antes del `COMMIT`, el cursor no avanzó: vuelve a pedir desde el mismo cursor (por `Last-Event-ID` o
+   `desde`) y el índice único descarta lo que ya tenía. Nunca hay dos registros del mismo yape y nunca se reprocesa más
+   de una página.
+6. El consumidor vigila al lector consultando `GET /v1/estado` por HTTP para saber si está en línea y si va al día
+   (`ultimo_seq` frente a su cursor). Webhooks y WebSocket siguen fuera de alcance.
 
 ## 6. Seguridad
 
