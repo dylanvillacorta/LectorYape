@@ -1,9 +1,14 @@
 package com.dylanvillacorta.lectoryape.ui
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.view.View
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
@@ -815,18 +820,161 @@ class VisorEventosActivityTest {
     }
 
     @Test
+    fun avisoCompacto_alTocarloAbreConfigActivity() {
+        val monitor = InstrumentationRegistry.getInstrumentation().addMonitor(
+            ConfigActivity::class.java.name,
+            null,
+            false
+        )
+        try {
+            ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.proveedorFaltantes = { listOf(RequisitoFaltante.CONFIGURACION_SERVIDOR) }
+                }
+                scenario.moveToState(Lifecycle.State.STARTED)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity { activity ->
+                    val warningView = activity.findViewById<TextView>(R.id.tv_events_config_warning)
+                    assertEquals(View.VISIBLE, warningView.visibility)
+                    warningView.performClick()
+                }
+                val configActivity = InstrumentationRegistry.getInstrumentation()
+                    .waitForMonitorWithTimeout(monitor, 5_000L)
+                assertTrue(configActivity is ConfigActivity)
+                configActivity?.finish()
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
+        }
+    }
+
+    @Test
     fun volverAtrasDesdeConfiguracionAbiertaDesdeNotificacion_abreVisor() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
         ActivityScenario.launch(ConfigActivity::class.java).use { scenario ->
             var intentLanzado: Intent? = null
+            var estaTerminando = false
             scenario.onActivity { activity ->
+                assertTrue(activity.isTaskRoot)
                 activity.lanzadorIntent = { intent -> intentLanzado = intent }
-                @Suppress("DEPRECATION")
-                activity.onBackPressed()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    activity.simularOnBackInvokedParaPruebas()
+                } else {
+                    @Suppress("DEPRECATION")
+                    activity.onBackPressed()
+                }
+                estaTerminando = activity.isFinishing
             }
             assertEquals(
                 VisorEventosActivity::class.java.name,
                 intentLanzado?.component?.className
             )
+            assertTrue(estaTerminando)
         }
+    }
+
+    @Test
+    fun volverAtrasDesdeConfiguracionAbiertaDesdeVisor_soloCierraConfiguracion() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+        val monitor = instrumentation.addMonitor(
+            ConfigActivity::class.java.name,
+            null,
+            false
+        )
+        var configActivity: ConfigActivity? = null
+        try {
+            ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.findViewById<Button>(R.id.btn_events_config).performClick()
+                }
+                configActivity = instrumentation.waitForMonitorWithTimeout(monitor, 5_000L) as? ConfigActivity
+                assertTrue(configActivity != null)
+                var intentLanzado: Intent? = null
+                var estaTerminando = false
+                instrumentation.runOnMainSync {
+                    val activity = configActivity!!
+                    assertFalse(activity.isTaskRoot)
+                    activity.lanzadorIntent = { intent -> intentLanzado = intent }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        activity.simularOnBackInvokedParaPruebas()
+                    } else {
+                        @Suppress("DEPRECATION")
+                        activity.onBackPressed()
+                    }
+                    estaTerminando = activity.isFinishing
+                }
+                assertEquals(null, intentLanzado)
+                assertTrue(estaTerminando)
+            }
+        } finally {
+            configActivity?.finish()
+            instrumentation.removeMonitor(monitor)
+        }
+    }
+
+    @Test
+    fun atrasConGuiaDePermisosAbierta_cierraDialogoSinCerrarConfiguracion() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.getSharedPreferences(ConfiguracionLocal.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName,
+                Manifest.permission.POST_NOTIFICATIONS
+            )
+        }
+        ActivityScenario.launch(ConfigActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val avisos = activity.findViewById<LinearLayout>(R.id.ll_avisos_permisos)
+                val btnVerGuia = avisos.getChildAt(0).findViewById<Button>(R.id.btn_ver_guia)
+                btnVerGuia.performClick()
+                assertTrue(activity.dialogoGuiaMostrandose())
+
+                // Atras sobre el dialogo abierto: cierra el dialogo sin cerrar ConfigActivity.
+                assertTrue(activity.despacharAtrasEnDialogoGuiaParaPruebas())
+                assertFalse(activity.dialogoGuiaMostrandose())
+                assertFalse(activity.isFinishing)
+
+                // Tambien si se invoca el callback de atras con el dialogo abierto, solo cierra el dialogo.
+                btnVerGuia.performClick()
+                assertTrue(activity.dialogoGuiaMostrandose())
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    activity.simularOnBackInvokedParaPruebas()
+                } else {
+                    @Suppress("DEPRECATION")
+                    activity.onBackPressed()
+                }
+                assertFalse(activity.dialogoGuiaMostrandose())
+                assertFalse(activity.isFinishing)
+            }
+        }
+    }
+
+    @Test
+    fun visorEventosDeclaraLaunchModeSingleTop() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val component = android.content.ComponentName(context, VisorEventosActivity::class.java)
+        val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getActivityInfo(component, PackageManager.ComponentInfoFlags.of(0))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getActivityInfo(component, 0)
+        }
+        assertEquals(ActivityInfo.LAUNCH_SINGLE_TOP, info.launchMode)
     }
 }
