@@ -22,6 +22,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.R
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
@@ -63,6 +66,8 @@ class ConfigActivity : Activity() {
     private var guiaAbiertaRequisito: RequisitoFaltante? = null
     private var solicitudPermisoEnCurso: Boolean = false
     private var ultimoLanzamientoActividadMs: Long = -DEBOUNCE_NAVEGACION_MS
+    private var callbackAtrasApi33: Any? = null
+    private var navegacionAtrasEjecutada: Boolean = false
 
     internal var lanzadorIntent: (Intent) -> Unit = { intent -> startActivity(intent) }
     internal var solicitadorPermiso: (Array<String>, Int) -> Unit = { permisos, code ->
@@ -141,6 +146,9 @@ class ConfigActivity : Activity() {
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
         actualizarAvisosPermisos()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registrarCallbackAtrasApi33()
+        }
     }
 
     override fun onStart() {
@@ -176,6 +184,9 @@ class ConfigActivity : Activity() {
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
         actualizarAvisosPermisos()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registrarCallbackAtrasApi33()
+        }
     }
 
     override fun onPause() {
@@ -184,13 +195,56 @@ class ConfigActivity : Activity() {
     }
 
     @Deprecated("Deprecated in Java")
-    @android.annotation.SuppressLint("GestureBackNavigation")
+    @SuppressLint("GestureBackNavigation")
     override fun onBackPressed() {
-        if (isTaskRoot) {
-            lanzadorIntent(Intent(this, VisorEventosActivity::class.java))
+        // En API < 36 sin android:enableOnBackInvokedCallback="true", el sistema sigue llamando
+        // a onBackPressed(); en API 36+ (targetSdk >= 36) invoca el OnBackInvokedCallback.
+        manejarNavegacionAtras()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun registrarCallbackAtrasApi33() {
+        if (callbackAtrasApi33 != null) return
+        val callback = OnBackInvokedCallback {
+            manejarNavegacionAtras()
         }
-        @Suppress("DEPRECATION")
-        super.onBackPressed()
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+            callback
+        )
+        callbackAtrasApi33 = callback
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun desregistrarCallbackAtrasApi33() {
+        val callback = callbackAtrasApi33 as? OnBackInvokedCallback ?: return
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
+        callbackAtrasApi33 = null
+    }
+
+    internal fun manejarNavegacionAtras() {
+        if (navegacionAtrasEjecutada || isFinishing || isDestroyed) {
+            return
+        }
+        if (guiaDialog?.isShowing == true) {
+            guiaDialog?.dismiss()
+            return
+        }
+        navegacionAtrasEjecutada = true
+        if (isTaskRoot) {
+            lanzadorIntent(
+                Intent(this, VisorEventosActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                }
+            )
+        }
+        finish()
+    }
+
+    internal fun simularOnBackInvokedParaPruebas() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            (callbackAtrasApi33 as? OnBackInvokedCallback)?.onBackInvoked()
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -208,6 +262,9 @@ class ConfigActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            desregistrarCallbackAtrasApi33()
+        }
         guiaDialog?.setOnDismissListener(null)
         guiaDialog?.dismiss()
         guiaDialog = null
@@ -580,6 +637,13 @@ class ConfigActivity : Activity() {
     }
 
     internal fun dialogoGuiaMostrandose(): Boolean = guiaDialog?.isShowing == true
+
+    internal fun despacharAtrasEnDialogoGuiaParaPruebas(): Boolean {
+        val dialog = guiaDialog ?: return false
+        @Suppress("DEPRECATION")
+        dialog.onBackPressed()
+        return true
+    }
 
     companion object {
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 1001

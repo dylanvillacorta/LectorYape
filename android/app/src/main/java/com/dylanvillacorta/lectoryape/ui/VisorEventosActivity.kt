@@ -114,7 +114,11 @@ class VisorEventosActivity : Activity() {
     }
 
     private fun abrirConfiguracion() {
-        startActivity(Intent(this, ConfigActivity::class.java))
+        startActivity(
+            Intent(this, ConfigActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        )
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
