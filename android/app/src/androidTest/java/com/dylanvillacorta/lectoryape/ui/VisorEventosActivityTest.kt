@@ -1,9 +1,11 @@
 package com.dylanvillacorta.lectoryape.ui
 
 import android.content.Context
+import android.content.Intent
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
+import androidx.lifecycle.Lifecycle
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -14,6 +16,7 @@ import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.EstadoPago
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.data.PagoEntity
+import com.dylanvillacorta.lectoryape.keepalive.RequisitoFaltante
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
@@ -754,5 +757,76 @@ class VisorEventosActivityTest {
         val masClara = maxOf(l1, l2)
         val masOscura = minOf(l1, l2)
         return (masClara + 0.05) / (masOscura + 0.05)
+    }
+
+    @Test
+    fun intentLanzamientoPaquete_abreVisorEventosActivity() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        assertEquals(VisorEventosActivity::class.java.name, launchIntent?.component?.className)
+    }
+
+    @Test
+    fun botonConfiguracion_abreConfigActivity() {
+        val monitor = InstrumentationRegistry.getInstrumentation().addMonitor(
+            ConfigActivity::class.java.name,
+            null,
+            false
+        )
+        try {
+            ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.findViewById<Button>(R.id.btn_events_config).performClick()
+                }
+                val configActivity = InstrumentationRegistry.getInstrumentation()
+                    .waitForMonitorWithTimeout(monitor, 5_000L)
+                assertTrue(configActivity is ConfigActivity)
+                configActivity?.finish()
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().removeMonitor(monitor)
+        }
+    }
+
+    @Test
+    fun avisoCompacto_visibleSiFaltaConfiguracion_yOcultoSiTodoEstaBien() {
+        ActivityScenario.launch(VisorEventosActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.proveedorFaltantes = { listOf(RequisitoFaltante.CONFIGURACION_SERVIDOR) }
+            }
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { activity ->
+                val warningView = activity.findViewById<TextView>(R.id.tv_events_config_warning)
+                assertEquals(View.VISIBLE, warningView.visibility)
+                assertEquals(
+                    activity.getString(R.string.events_config_warning),
+                    warningView.text.toString()
+                )
+                activity.proveedorFaltantes = { emptyList() }
+            }
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { activity ->
+                val warningView = activity.findViewById<TextView>(R.id.tv_events_config_warning)
+                assertEquals(View.GONE, warningView.visibility)
+            }
+        }
+    }
+
+    @Test
+    fun volverAtrasDesdeConfiguracionAbiertaDesdeNotificacion_abreVisor() {
+        ActivityScenario.launch(ConfigActivity::class.java).use { scenario ->
+            var intentLanzado: Intent? = null
+            scenario.onActivity { activity ->
+                activity.lanzadorIntent = { intent -> intentLanzado = intent }
+                @Suppress("DEPRECATION")
+                activity.onBackPressed()
+            }
+            assertEquals(
+                VisorEventosActivity::class.java.name,
+                intentLanzado?.component?.className
+            )
+        }
     }
 }
