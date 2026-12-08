@@ -118,3 +118,7 @@ Puerta de producción (G1).
 
 - [x] **B24 — App: retraso de 10 s al borrar notificación, envío inmediato y filtros del visor.** Retraso de 10 s antes de cancelar la notificación de Yape tras guardar en Room, publicación expedita e inmediata en WorkManager (`setExpedited` + `getForegroundInfo`) y filtros `Hoy`, `Ayer` y `Rango` (fecha y hora con minutos) con cantidad y suma en soles en el visor. Dep.: ninguna. Par.: B25.
 - [x] **B25 — Servidor: stream SSE en tiempo real.** `GET /v1/pagos/stream` con Server-Sent Events (`Last-Event-ID` igual a `seq`), despertar por Postgres `LISTEN`/`NOTIFY` con respaldo cada 15 s y límite configurable por `MAX_STREAMS_SSE` (por defecto 50). Dep.: ninguna. Par.: B24.
+
+## v0.3.0
+
+- [x] **B26 — App: visor de eventos como pantalla principal.** `VisorEventosActivity` pasa a ser `LAUNCHER` con botón «Configuración» y aviso compacto de una línea cuando falta configuración o permisos; `ConfigActivity` pasa a pantalla secundaria (sin botón «Ver pagos capturados» y con vuelta al visor al retroceder si se abrió desde la notificación del servicio). Dep.: ninguna. Par.: ninguna.
