@@ -991,7 +991,7 @@ marcar_paso_ok RES_PROMOCION
 # 8. Memoria (debug y opcionalmente release firmado)
 log "=== Paso 8: Medicion de memoria TOTAL PSS (debug) ==="
 set_paso_actual RES_MEM_DEBUG
-adb_emu shell am start -W -n "${PKG_DEBUG}/com.dylanvillacorta.lectoryape.ui.ConfigActivity" >/dev/null
+adb_emu shell am start -W -n "${PKG_DEBUG}/com.dylanvillacorta.lectoryape.ui.VisorEventosActivity" >/dev/null
 sleep 2
 adb_emu shell input keyevent 3
 log "UI cerrada con HOME; esperando ${MEM_WAIT_SEC}s para estabilizacion..."
@@ -1022,7 +1022,7 @@ if [[ "${MEM_DECIDE_RELEASE}" -eq 1 ]]; then
   adb_emu install -r "$(to_native_path "${APK_RELEASE}")" >/dev/null
   adb_emu shell pm grant "${PKG_RELEASE}" android.permission.POST_NOTIFICATIONS
   adb_emu shell cmd notification allow_listener "${PKG_RELEASE}/${LISTENER_REL}"
-  adb_emu shell am start -W -n "${PKG_RELEASE}/com.dylanvillacorta.lectoryape.ui.ConfigActivity" >/dev/null
+  adb_emu shell am start -W -n "${PKG_RELEASE}/com.dylanvillacorta.lectoryape.ui.VisorEventosActivity" >/dev/null
   sleep 2
   adb_emu shell input keyevent 3
   log "UI release cerrada con HOME; esperando ${MEM_WAIT_SEC}s para estabilizacion..."
