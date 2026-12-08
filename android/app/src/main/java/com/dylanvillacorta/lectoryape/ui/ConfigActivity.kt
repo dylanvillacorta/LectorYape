@@ -107,12 +107,6 @@ class ConfigActivity : Activity() {
             probarConexion()
         }
 
-        findViewById<Button>(R.id.btn_open_events).setOnClickListener {
-            if (puedeLanzarActividad()) {
-                lanzadorIntent(Intent(this, VisorEventosActivity::class.java))
-            }
-        }
-
         notificationAccessStatusText = findViewById(R.id.tv_notification_access_status)
         val openSettingsButton = findViewById<Button>(R.id.btn_open_notification_settings)
         openSettingsButton.setOnClickListener {
@@ -187,6 +181,16 @@ class ConfigActivity : Activity() {
     override fun onPause() {
         ultimoLanzamientoActividadMs = -DEBOUNCE_NAVEGACION_MS
         super.onPause()
+    }
+
+    @Deprecated("Deprecated in Java")
+    @android.annotation.SuppressLint("GestureBackNavigation")
+    override fun onBackPressed() {
+        if (isTaskRoot) {
+            lanzadorIntent(Intent(this, VisorEventosActivity::class.java))
+        }
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.view.View
@@ -16,6 +17,8 @@ import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
 import com.dylanvillacorta.lectoryape.data.PagoEntity
 import com.dylanvillacorta.lectoryape.data.UltimoErrorPublicacion
+import com.dylanvillacorta.lectoryape.keepalive.KeepaliveService
+import com.dylanvillacorta.lectoryape.keepalive.RequisitoFaltante
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -51,6 +54,7 @@ class VisorEventosActivity : Activity() {
     private lateinit var countView: TextView
     private lateinit var retentionHelpView: TextView
     private lateinit var lastErrorView: TextView
+    private lateinit var configWarningView: TextView
     private lateinit var btnHoy: Button
     private lateinit var btnAyer: Button
     private lateinit var btnRango: Button
@@ -60,6 +64,9 @@ class VisorEventosActivity : Activity() {
     private var observacionScope: CoroutineScope? = null
 
     internal var relojMs: () -> Long = { System.currentTimeMillis() }
+    internal var proveedorFaltantes: () -> List<RequisitoFaltante> = {
+        KeepaliveService.evaluarFaltantes(this)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +78,7 @@ class VisorEventosActivity : Activity() {
         countView = findViewById(R.id.tv_events_count)
         retentionHelpView = findViewById(R.id.tv_events_retention_help)
         lastErrorView = findViewById(R.id.tv_last_publish_error)
+        configWarningView = findViewById(R.id.tv_events_config_warning)
         btnHoy = findViewById(R.id.btn_filter_today)
         btnAyer = findViewById(R.id.btn_filter_yesterday)
         btnRango = findViewById(R.id.btn_filter_range)
@@ -80,8 +88,11 @@ class VisorEventosActivity : Activity() {
             PagoEntity.DIAS_RETENCION_PUBLICADOS
         )
 
-        findViewById<Button>(R.id.btn_events_back).setOnClickListener {
-            finish()
+        findViewById<Button>(R.id.btn_events_config).setOnClickListener {
+            abrirConfiguracion()
+        }
+        configWarningView.setOnClickListener {
+            abrirConfiguracion()
         }
 
         btnHoy.setOnClickListener { aplicarFiltro(PeriodoFiltro.Hoy) }
@@ -95,6 +106,15 @@ class VisorEventosActivity : Activity() {
         recyclerView = findViewById(R.id.rv_events)
         recyclerView.layoutManager = LinearLayoutManager(this)
         recyclerView.adapter = adapter
+    }
+
+    private fun actualizarAvisoConfiguracion() {
+        val faltantes = proveedorFaltantes()
+        configWarningView.visibility = if (faltantes.isNotEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun abrirConfiguracion() {
+        startActivity(Intent(this, ConfigActivity::class.java))
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -184,6 +204,7 @@ class VisorEventosActivity : Activity() {
     override fun onResume() {
         super.onResume()
         actualizarDiaSiCambio()
+        actualizarAvisoConfiguracion()
     }
 
     private fun fechaLimaActual(): LocalDate {
