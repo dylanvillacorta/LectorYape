@@ -804,4 +804,43 @@ class LimpiadorNotificacionesTest {
 
         assertEquals(listOf("k-inmediato"), canceladas)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun retrasoMaximo300SegundosGuardaYEncolaDeInmediatoAntesDeCancelar() = runTest {
+        val coordinador = CoordinadorLimpieza()
+        val eventos = mutableListOf<String>()
+
+        coordinador.procesarYProgramarLimpieza(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-300s",
+            postTime = 4_000L,
+            scope = this,
+            retrasoMs = 300_000L,
+            procesar = {
+                eventos.add("procesado_inmediato")
+                ResultadoProcesamiento.CONFIRMADO
+            },
+            alCancelar = { key ->
+                eventos.add("cancelado:$key")
+                true
+            },
+            alOmitir = {}
+        )
+
+        runCurrent()
+        assertEquals(listOf("procesado_inmediato"), eventos)
+
+        advanceTimeBy(299_999L)
+        runCurrent()
+        assertEquals(listOf("procesado_inmediato"), eventos)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(listOf("procesado_inmediato", "cancelado:k-300s"), eventos)
+    }
 }
