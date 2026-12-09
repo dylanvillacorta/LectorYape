@@ -63,7 +63,12 @@ class YapeNotificationListenerService : NotificationListenerService() {
     internal var cancelador: (String) -> Unit = { key -> cancelNotification(key) }
 
     @Volatile
-    internal var retrasoCancelacionMs: Long = LimpiadorNotificaciones.RETRASO_CANCELACION_MS
+    internal var proveedorRetrasoCancelacionMs: () -> Long = {
+        configuracionLocal.obtenerRetrasoCancelacionMs()
+    }
+
+    internal val retrasoCancelacionMs: Long
+        get() = proveedorRetrasoCancelacionMs()
 
     @Volatile
     internal var verificarPermisoRebind: () -> Boolean = { tieneAccesoANotificaciones() }
@@ -253,7 +258,7 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 key = sbn.key,
                 postTime = sbn.postTime,
                 scope = serviceScope,
-                retrasoMs = retrasoCancelacionMs,
+                retrasoMs = proveedorRetrasoCancelacionMs(),
                 procesar = {
                     try {
                         procesador.procesar(sbn)
