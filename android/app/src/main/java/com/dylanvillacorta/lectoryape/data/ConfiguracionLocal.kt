@@ -71,11 +71,15 @@ data class ResultadoUltimoLatido(
  * Genera device_id una sola vez en el primer arranque y nunca lo regenera.
  * El token_app se guarda cifrado con AES-GCM del Android Keystore.
  */
-class ConfiguracionLocal(context: Context) {
+class ConfiguracionLocal internal constructor(
+    private val prefs: SharedPreferences,
+    private val cifrador: CifradorTokenKeystore = CifradorTokenKeystore()
+) {
 
-    private val prefs: SharedPreferences = context.applicationContext
-        .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val cifrador = CifradorTokenKeystore()
+    constructor(context: Context) : this(
+        prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE),
+        cifrador = CifradorTokenKeystore()
+    )
 
     // commit() intencional para persistir de inmediato device_id y credenciales/migracion del token.
     @SuppressLint("ApplySharedPref")
@@ -100,6 +104,33 @@ class ConfiguracionLocal(context: Context) {
 
     fun guardarUrlServidor(url: String) {
         prefs.edit().putString(KEY_SERVER_URL, url).apply()
+    }
+
+    fun obtenerRetrasoCancelacionSegundos(): Int {
+        if (!prefs.contains(KEY_RETRASO_CANCELACION_SEGUNDOS)) {
+            return RETRASO_CANCELACION_DEFAULT_SEGUNDOS
+        }
+        val valor = try {
+            prefs.getInt(KEY_RETRASO_CANCELACION_SEGUNDOS, RETRASO_CANCELACION_DEFAULT_SEGUNDOS)
+        } catch (_: ClassCastException) {
+            return RETRASO_CANCELACION_DEFAULT_SEGUNDOS
+        }
+        return if (valor in RETRASO_CANCELACION_MIN_SEGUNDOS..RETRASO_CANCELACION_MAX_SEGUNDOS) {
+            valor
+        } else {
+            RETRASO_CANCELACION_DEFAULT_SEGUNDOS
+        }
+    }
+
+    fun obtenerRetrasoCancelacionMs(): Long {
+        return obtenerRetrasoCancelacionSegundos() * 1_000L
+    }
+
+    fun guardarRetrasoCancelacionSegundos(segundos: Int) {
+        require(segundos in RETRASO_CANCELACION_MIN_SEGUNDOS..RETRASO_CANCELACION_MAX_SEGUNDOS) {
+            "El retraso debe estar entre $RETRASO_CANCELACION_MIN_SEGUNDOS y $RETRASO_CANCELACION_MAX_SEGUNDOS segundos"
+        }
+        prefs.edit().putInt(KEY_RETRASO_CANCELACION_SEGUNDOS, segundos).apply()
     }
 
     @SuppressLint("ApplySharedPref")
@@ -315,6 +346,11 @@ class ConfiguracionLocal(context: Context) {
         const val KEY_LATIDO_ESTADO = "ultimo_latido_estado"
         const val KEY_LATIDO_DETALLE = "ultimo_latido_detalle"
         const val KEY_LATIDO_OCURRIDO_EN = "ultimo_latido_ocurrido_en"
+        const val KEY_RETRASO_CANCELACION_SEGUNDOS = "retraso_cancelacion_segundos"
+        const val RETRASO_CANCELACION_DEFAULT_SEGUNDOS = 10
+        const val RETRASO_CANCELACION_MIN_SEGUNDOS = 0
+        const val RETRASO_CANCELACION_MAX_SEGUNDOS = 300
+        const val RETRASO_CANCELACION_DEFAULT_MS = RETRASO_CANCELACION_DEFAULT_SEGUNDOS * 1_000L
 
         private val deviceIdLock = Any()
         private val tokenLock = Any()
