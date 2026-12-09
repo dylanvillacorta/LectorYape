@@ -19,6 +19,11 @@
     <string name="btn_retraso_10s">10 s</string>
     <string name="btn_retraso_30s">30 s</string>
     <string name="btn_retraso_60s">60 s</string>
+    <string name="cd_retraso_inmediato">Inmediato</string>
+    <string name="cd_retraso_5s">5 segundos</string>
+    <string name="cd_retraso_10s">10 segundos</string>
+    <string name="cd_retraso_30s">30 segundos</string>
+    <string name="cd_retraso_60s">60 segundos</string>
     <string name="hint_retraso_cancelacion_segundos">Segundos (0–300)</string>
     <string name="btn_aplicar_retraso">Aplicar</string>
     <string name="retraso_guardado_message">Retraso guardado.</string>

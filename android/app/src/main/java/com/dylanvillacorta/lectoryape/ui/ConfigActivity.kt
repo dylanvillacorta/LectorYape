@@ -352,7 +352,7 @@ class ConfigActivity : Activity() {
         retrasoSegundosInput.setText(segundos.toString())
         actualizarTextoRetrasoActual(segundos)
         retrasoStatusText.text = getString(R.string.retraso_guardado_message)
-        retrasoStatusText.setTextColor(Color.parseColor("#2E7D32"))
+        retrasoStatusText.setTextColor(COLOR_ESTADO_EXITO)
         retrasoStatusText.visibility = View.VISIBLE
     }
 
@@ -361,7 +361,7 @@ class ConfigActivity : Activity() {
             is ResultadoValidacionRetraso.Valido -> aplicarRetraso(resultado.segundos)
             is ResultadoValidacionRetraso.Invalido -> {
                 retrasoStatusText.text = resultado.mensajeError
-                retrasoStatusText.setTextColor(Color.parseColor("#B00020"))
+                retrasoStatusText.setTextColor(COLOR_ESTADO_ERROR)
                 retrasoStatusText.visibility = View.VISIBLE
             }
         }
@@ -397,7 +397,7 @@ class ConfigActivity : Activity() {
         configuracionLocal.guardarTokenApp(token)
         tokenWarningText.visibility = View.GONE
         saveStatusText.text = getString(R.string.config_saved_message)
-        saveStatusText.setTextColor(Color.parseColor("#2E7D32"))
+        saveStatusText.setTextColor(COLOR_ESTADO_EXITO)
         saveStatusText.visibility = View.VISIBLE
         KeepaliveService.actualizarNotificacionSiCorre(this)
         actualizarAvisosPermisos()
@@ -419,7 +419,7 @@ class ConfigActivity : Activity() {
                 FormateadorEventoPago.formatearFechaLima(System.currentTimeMillis()),
                 ex.message ?: ex.javaClass.simpleName
             )
-            connectionTestStatusText.setTextColor(Color.parseColor("#B00020"))
+            connectionTestStatusText.setTextColor(COLOR_ESTADO_ERROR)
         }
     }
 
@@ -437,8 +437,8 @@ class ConfigActivity : Activity() {
         )
         val color = when (resultado.estado) {
             EstadoPruebaConexion.EN_PROGRESO -> Color.DKGRAY
-            EstadoPruebaConexion.EXITO -> Color.parseColor("#2E7D32")
-            EstadoPruebaConexion.ERROR -> Color.parseColor("#B00020")
+            EstadoPruebaConexion.EXITO -> COLOR_ESTADO_EXITO
+            EstadoPruebaConexion.ERROR -> COLOR_ESTADO_ERROR
         }
         connectionTestStatusText.setTextColor(color)
     }
@@ -702,6 +702,8 @@ class ConfigActivity : Activity() {
     }
 
     companion object {
+        private val COLOR_ESTADO_EXITO = Color.parseColor("#2E7D32")
+        private val COLOR_ESTADO_ERROR = Color.parseColor("#B00020")
         private const val REQUEST_CODE_POST_NOTIFICATIONS = 1001
         private const val DEBOUNCE_NAVEGACION_MS = 500L
         private const val STATE_GUIA_REQUISITO = "state_guia_requisito"

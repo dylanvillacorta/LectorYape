@@ -165,63 +165,68 @@
             android:layout_marginTop="4dp"
             android:textSize="14sp" />
 
-        <HorizontalScrollView
+        <LinearLayout
+            style="?android:attr/buttonBarStyle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:scrollbars="none">
+            android:orientation="horizontal">
 
-            <LinearLayout
-                style="?android:attr/buttonBarStyle"
-                android:layout_width="wrap_content"
+            <Button
+                android:id="@+id/btn_retraso_inmediato"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:orientation="horizontal">
+                android:layout_weight="2"
+                android:contentDescription="@string/cd_retraso_inmediato"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_inmediato" />
 
-                <Button
-                    android:id="@+id/btn_retraso_inmediato"
-                    style="?android:attr/buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="0dp"
-                    android:text="@string/btn_retraso_inmediato" />
+            <Button
+                android:id="@+id/btn_retraso_5s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_5s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_5s" />
 
-                <Button
-                    android:id="@+id/btn_retraso_5s"
-                    style="?android:attr/buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:minWidth="0dp"
-                    android:text="@string/btn_retraso_5s" />
+            <Button
+                android:id="@+id/btn_retraso_10s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_10s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_10s" />
 
-                <Button
-                    android:id="@+id/btn_retraso_10s"
-                    style="?android:attr/buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:minWidth="0dp"
-                    android:text="@string/btn_retraso_10s" />
+            <Button
+                android:id="@+id/btn_retraso_30s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_30s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_30s" />
 
-                <Button
-                    android:id="@+id/btn_retraso_30s"
-                    style="?android:attr/buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:minWidth="0dp"
-                    android:text="@string/btn_retraso_30s" />
-
-                <Button
-                    android:id="@+id/btn_retraso_60s"
-                    style="?android:attr/buttonBarButtonStyle"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:minWidth="0dp"
-                    android:text="@string/btn_retraso_60s" />
-            </LinearLayout>
-        </HorizontalScrollView>
+            <Button
+                android:id="@+id/btn_retraso_60s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_60s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_60s" />
+        </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
