@@ -1,10 +1,39 @@
+# Configuración local de agentes y herramientas
+.claude/
+.gemini/
+.antigravity/
+.orca/
+
+# IDE y sistema operativo
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Credenciales, variables de entorno y firma
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore*.txt
+*.local.*
+.env
+.env.*
+!.env.example
+!deploy/.env.example
+
 # Binarios y artefactos de compilación
+*.apk
+*.aab
+dist/
 server/bin/
 *.exe
 *.out
-
-# Variables de entorno locales
-.env
-.env.local
-
-dist/
+*.test
+coverage.*
+*.log
+tmp/

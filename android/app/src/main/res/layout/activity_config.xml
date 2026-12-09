@@ -149,6 +149,122 @@
             android:textSize="14sp" />
 
         <TextView
+            android:id="@+id/tv_retraso_cancelacion_titulo"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:labelFor="@+id/et_retraso_cancelacion_segundos"
+            android:text="@string/label_retraso_cancelacion"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_retraso_actual"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            style="?android:attr/buttonBarStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_retraso_inmediato"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="2"
+                android:contentDescription="@string/cd_retraso_inmediato"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_inmediato" />
+
+            <Button
+                android:id="@+id/btn_retraso_5s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_5s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_5s" />
+
+            <Button
+                android:id="@+id/btn_retraso_10s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_10s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_10s" />
+
+            <Button
+                android:id="@+id/btn_retraso_30s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_30s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_30s" />
+
+            <Button
+                android:id="@+id/btn_retraso_60s"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:contentDescription="@string/cd_retraso_60s"
+                android:minWidth="0dp"
+                android:paddingHorizontal="4dp"
+                android:text="@string/btn_retraso_60s" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/et_retraso_cancelacion_segundos"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="@string/hint_retraso_cancelacion_segundos"
+                android:importantForAutofill="no"
+                android:inputType="number"
+                android:maxLines="1"
+                android:minHeight="48dp"
+                tools:ignore="LabelFor" />
+
+            <Button
+                android:id="@+id/btn_aplicar_retraso"
+                style="?android:attr/buttonBarButtonStyle"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:text="@string/btn_aplicar_retraso" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tv_retraso_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="13sp"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/tv_notification_access_status"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

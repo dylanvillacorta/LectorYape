@@ -1,6 +1,7 @@
 package com.dylanvillacorta.lectoryape.listener
 
 import android.service.notification.StatusBarNotification
+import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -39,7 +40,7 @@ sealed interface DecisionLimpieza {
 object LimpiadorNotificaciones {
 
     const val FLAG_GROUP_SUMMARY = 0x00000200
-    const val RETRASO_CANCELACION_MS = 10_000L
+    const val RETRASO_CANCELACION_MS = ConfiguracionLocal.RETRASO_CANCELACION_DEFAULT_MS
 
     fun esResumenDeGrupo(flags: Int): Boolean {
         return (flags and FLAG_GROUP_SUMMARY) != 0
@@ -207,7 +208,7 @@ internal class CoordinadorLimpieza(private val maxRecientes: Int = 256) {
         key: String?,
         postTime: Long,
         scope: CoroutineScope,
-        retrasoMs: Long = LimpiadorNotificaciones.RETRASO_CANCELACION_MS,
+        retrasoMs: Long = ConfiguracionLocal.RETRASO_CANCELACION_DEFAULT_MS,
         procesar: () -> ResultadoProcesamiento,
         alCancelar: (String) -> Boolean,
         alOmitir: (String) -> Unit

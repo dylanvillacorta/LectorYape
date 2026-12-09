@@ -122,3 +122,7 @@ Puerta de producción (G1).
 ## v0.3.0
 
 - [x] **B26 — App: visor de eventos como pantalla principal.** `VisorEventosActivity` pasa a ser `LAUNCHER` con botón «Configuración» y aviso compacto de una línea cuando falta configuración o permisos; `ConfigActivity` pasa a pantalla secundaria (sin botón «Ver pagos capturados» y con vuelta al visor al retroceder si se abrió desde la notificación del servicio). Dep.: ninguna. Par.: ninguna.
+
+## v0.4.0
+
+- [x] **B27 — App: retraso configurable al borrar notificación de Yape.** Valor en segundos (`0–300`, por defecto `10`, `0` = inmediato) guardado en `ConfiguracionLocal`, leído al programar cada cancelación en el listener (sin reiniciar el servicio) y sección dedicada en `ConfigActivity` con presets (`Inmediato`, `5 s`, `10 s`, `30 s`, `60 s`) y campo numérico con «Aplicar». Dep.: ninguna. Par.: ninguna.

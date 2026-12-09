@@ -80,7 +80,7 @@ Paquetes de `:app`:
 5. Se calcula la clave de idempotencia (3.4) y se inserta en Room con estado `pendiente`. Si la clave ya existe, se
    considera guardada.
 6. **Solo tras confirmar el guardado** se encola el publicador de inmediato (3.6).
-7. Después se programa la llamada a `cancelNotification(key)` con un retraso de **10 segundos** (`RETRASO_CANCELACION_MS`) sin bloquear el hilo del listener (cada notificación tiene su propio temporizador) para que la notificación y el sonido de Yape sigan visibles y audibles en el local. Nunca `cancelAllNotifications()`: podría borrar una notificación que llega en ese instante. Si la notificación ya fue retirada antes de los 10 s o el servicio se destruye antes de tiempo, la cancelación pendiente se descarta sin error.
+7. Después se programa la llamada a `cancelNotification(key)` con un retraso configurable en `ConfiguracionLocal` (por defecto **10 segundos**, rango **0 a 300 segundos**; `0` cancela en cuanto se confirma el guardado) sin bloquear el hilo del listener (cada notificación lee el valor vigente al programarse y tiene su propio temporizador) para que la notificación y el sonido de Yape sigan visibles y audibles en el local. Nunca `cancelAllNotifications()`: podría borrar una notificación que llega en ese instante. Si la notificación ya fue retirada antes de cumplirse el retraso o el servicio se destruye antes de tiempo, la cancelación pendiente se descarta sin error.
 
 Red de seguridad: en `onListenerConnected` se recorre `getActiveNotifications()` y se procesa lo acumulado con el
 mismo flujo (incluyendo el filtro de resúmenes de grupo); la clave evita duplicados.
@@ -141,6 +141,8 @@ Dos pantallas con Views XML, sin AppCompat ni Material:
 - **Configuración (pantalla secundaria):** accesible desde el botón **Configuración** del visor o desde la notificación fija del servicio en primer plano (si se abre desde la notificación sin visor en la pila, al volver atrás abre el visor). Contiene URL del servidor (debe empezar por `https://` en release; `network_security_config` fija
   `cleartextTrafficPermitted="false"` para todo el tráfico en release, y en debug solo permite `http://` hacia
   `10.0.2.2` y `localhost` para el emulador), token de la app, botón «Probar conexión» (`GET /health` y un latido),
+  sección «Borrar notificación de Yape después de» (valor actual, presets `Inmediato`, `5 s`, `10 s`, `30 s`, `60 s`
+  y campo numérico `0–300` con botón «Aplicar» guardado de forma independiente),
   estado del permiso de notificaciones y de la exención de batería con accesos a los ajustes del sistema.
 
 #### Guía de permisos y avisos
