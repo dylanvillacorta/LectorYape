@@ -126,11 +126,13 @@ class ConfiguracionLocal internal constructor(
         return obtenerRetrasoCancelacionSegundos() * 1_000L
     }
 
+    // commit() intencional para persistir de inmediato el retraso ante force-stop o reinicio.
+    @SuppressLint("ApplySharedPref")
     fun guardarRetrasoCancelacionSegundos(segundos: Int) {
         require(segundos in RETRASO_CANCELACION_MIN_SEGUNDOS..RETRASO_CANCELACION_MAX_SEGUNDOS) {
             "El retraso debe estar entre $RETRASO_CANCELACION_MIN_SEGUNDOS y $RETRASO_CANCELACION_MAX_SEGUNDOS segundos"
         }
-        prefs.edit().putInt(KEY_RETRASO_CANCELACION_SEGUNDOS, segundos).apply()
+        prefs.edit().putInt(KEY_RETRASO_CANCELACION_SEGUNDOS, segundos).commit()
     }
 
     @SuppressLint("ApplySharedPref")
