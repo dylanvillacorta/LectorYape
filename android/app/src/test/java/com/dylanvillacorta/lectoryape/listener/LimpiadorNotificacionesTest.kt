@@ -728,4 +728,80 @@ class LimpiadorNotificacionesTest {
         runCurrent()
         assertTrue(canceladas.isEmpty())
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun cambioDeRetrasoEntreDosNotificacionesAplicaALaSegundaYLaPrimeraConservaSuTiempo() = runTest {
+        val coordinador = CoordinadorLimpieza()
+        val canceladas = mutableListOf<String>()
+        var retrasoActualMs = 10_000L
+
+        coordinador.procesarYProgramarLimpieza(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-1",
+            postTime = 1_000L,
+            scope = this,
+            retrasoMs = retrasoActualMs,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = { key -> canceladas.add(key); true },
+            alOmitir = {}
+        )
+
+        retrasoActualMs = 3_000L
+
+        coordinador.procesarYProgramarLimpieza(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-2",
+            postTime = 2_000L,
+            scope = this,
+            retrasoMs = retrasoActualMs,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = { key -> canceladas.add(key); true },
+            alOmitir = {}
+        )
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(listOf("k-2"), canceladas)
+
+        advanceTimeBy(6_999L)
+        runCurrent()
+        assertEquals(listOf("k-2"), canceladas)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertEquals(listOf("k-2", "k-1"), canceladas)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun retrasoCeroCancelaInmediatamenteSinEsperar() = runTest {
+        val coordinador = CoordinadorLimpieza()
+        val canceladas = mutableListOf<String>()
+
+        coordinador.procesarYProgramarLimpieza(
+            packageName = yapePackage,
+            yapePackageName = yapePackage,
+            allowShell = false,
+            isOngoing = false,
+            isClearable = true,
+            key = "k-inmediato",
+            postTime = 3_000L,
+            scope = this,
+            retrasoMs = 0L,
+            procesar = { ResultadoProcesamiento.CONFIRMADO },
+            alCancelar = { key -> canceladas.add(key); true },
+            alOmitir = {}
+        )
+
+        assertEquals(listOf("k-inmediato"), canceladas)
+    }
 }

@@ -188,4 +188,63 @@ class ConfigActivityTest {
         assertFalse(policy.isCleartextTrafficPermitted("pagos.ejemplo.com"))
         assertFalse(policy.isCleartextTrafficPermitted("sub.localhost"))
     }
+
+    @Test
+    fun presetsYCampoRetrasoConAplicarActualizanValorGuardadoYTextoActual() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(ConfiguracionLocal.PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        try {
+            ActivityScenario.launch(ConfigActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    val actualText = activity.findViewById<TextView>(R.id.tv_retraso_actual)
+                    val input = activity.findViewById<EditText>(R.id.et_retraso_cancelacion_segundos)
+                    val status = activity.findViewById<TextView>(R.id.tv_retraso_status)
+                    val btn5s = activity.findViewById<Button>(R.id.btn_retraso_5s)
+                    val btnInmediato = activity.findViewById<Button>(R.id.btn_retraso_inmediato)
+                    val btnAplicar = activity.findViewById<Button>(R.id.btn_aplicar_retraso)
+
+                    assertEquals(
+                        activity.getString(R.string.retraso_actual_segundos_format, 10),
+                        actualText.text.toString()
+                    )
+
+                    btn5s.performClick()
+                    assertEquals(5, ConfiguracionLocal(context).obtenerRetrasoCancelacionSegundos())
+                    assertEquals(
+                        activity.getString(R.string.retraso_actual_segundos_format, 5),
+                        actualText.text.toString()
+                    )
+                    assertEquals("5", input.text.toString())
+
+                    btnInmediato.performClick()
+                    assertEquals(0, ConfiguracionLocal(context).obtenerRetrasoCancelacionSegundos())
+                    assertEquals(
+                        activity.getString(R.string.retraso_actual_inmediato),
+                        actualText.text.toString()
+                    )
+
+                    input.setText("45")
+                    btnAplicar.performClick()
+                    assertEquals(45, ConfiguracionLocal(context).obtenerRetrasoCancelacionSegundos())
+                    assertEquals(
+                        activity.getString(R.string.retraso_actual_segundos_format, 45),
+                        actualText.text.toString()
+                    )
+
+                    input.setText("301")
+                    btnAplicar.performClick()
+                    assertEquals(45, ConfiguracionLocal(context).obtenerRetrasoCancelacionSegundos())
+                    assertEquals(
+                        activity.getString(R.string.retraso_actual_segundos_format, 45),
+                        actualText.text.toString()
+                    )
+                    assertEquals(android.view.View.VISIBLE, status.visibility)
+                }
+            }
+        } finally {
+            prefs.edit().clear().commit()
+        }
+    }
 }
