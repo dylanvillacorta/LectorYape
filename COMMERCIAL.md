@@ -17,6 +17,10 @@ Cualquier uso comercial —incluyendo, entre otros, vender, revender, ofrecer co
 
 ## Contacto
 
-Para solicitar una licencia comercial, contacta al autor a través de su perfil de GitHub:
+Para solicitar una licencia comercial, contacta al autor a través de su sitio web:
+
+- [dylanvillacorta.com](https://dylanvillacorta.com)
+
+Alternativamente, puedes contactarlo a través de su perfil de GitHub:
 
 - https://github.com/dylanvillacorta
