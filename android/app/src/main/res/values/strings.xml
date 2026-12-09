@@ -11,6 +11,17 @@
     <string name="error_token_required">Ingresa el token de la app.</string>
     <string name="btn_save_config">Guardar</string>
     <string name="config_saved_message">Configuración guardada.</string>
+    <string name="label_retraso_cancelacion">Borrar notificación de Yape después de</string>
+    <string name="retraso_actual_inmediato">Actual: inmediato</string>
+    <string name="retraso_actual_segundos_format">Actual: %1$d s</string>
+    <string name="btn_retraso_inmediato">Inmediato</string>
+    <string name="btn_retraso_5s">5 s</string>
+    <string name="btn_retraso_10s">10 s</string>
+    <string name="btn_retraso_30s">30 s</string>
+    <string name="btn_retraso_60s">60 s</string>
+    <string name="hint_retraso_cancelacion_segundos">Segundos (0–300)</string>
+    <string name="btn_aplicar_retraso">Aplicar</string>
+    <string name="retraso_guardado_message">Retraso guardado.</string>
     <string name="btn_test_connection">Probar conexión</string>
     <string name="connection_status_none">Conexión: sin probar</string>
     <string name="connection_status_format">Conexión (%1$s): %2$s</string>

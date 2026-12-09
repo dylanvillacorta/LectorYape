@@ -58,6 +58,9 @@ class ConfigActivity : Activity() {
     private lateinit var tokenWarningText: TextView
     private lateinit var saveStatusText: TextView
     private lateinit var connectionTestStatusText: TextView
+    private lateinit var retrasoActualText: TextView
+    private lateinit var retrasoSegundosInput: EditText
+    private lateinit var retrasoStatusText: TextView
     private lateinit var notificationAccessStatusText: TextView
     private lateinit var batteryOptimizationStatusText: TextView
 
@@ -101,6 +104,9 @@ class ConfigActivity : Activity() {
         tokenWarningText = findViewById(R.id.tv_token_warning)
         saveStatusText = findViewById(R.id.tv_save_status)
         connectionTestStatusText = findViewById(R.id.tv_connection_test_status)
+        retrasoActualText = findViewById(R.id.tv_retraso_actual)
+        retrasoSegundosInput = findViewById(R.id.et_retraso_cancelacion_segundos)
+        retrasoStatusText = findViewById(R.id.tv_retraso_status)
 
         cargarConfiguracionInicial()
 
@@ -110,6 +116,22 @@ class ConfigActivity : Activity() {
 
         findViewById<Button>(R.id.btn_test_connection).setOnClickListener {
             probarConexion()
+        }
+
+        mapOf(
+            R.id.btn_retraso_inmediato to 0,
+            R.id.btn_retraso_5s to 5,
+            R.id.btn_retraso_10s to 10,
+            R.id.btn_retraso_30s to 30,
+            R.id.btn_retraso_60s to 60
+        ).forEach { (botonId, segundos) ->
+            findViewById<Button>(botonId).setOnClickListener {
+                aplicarRetraso(segundos)
+            }
+        }
+
+        findViewById<Button>(R.id.btn_aplicar_retraso).setOnClickListener {
+            aplicarRetrasoDesdeCampo()
         }
 
         notificationAccessStatusText = findViewById(R.id.tv_notification_access_status)
@@ -143,6 +165,7 @@ class ConfigActivity : Activity() {
         }
         KeepaliveService.iniciarSiNoCorre(this)
         KeepaliveService.actualizarNotificacionSiCorre(this)
+        actualizarTextoRetrasoActual(configuracionLocal.obtenerRetrasoCancelacionSegundos())
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
         actualizarAvisosPermisos()
@@ -181,6 +204,7 @@ class ConfigActivity : Activity() {
         }
         KeepaliveService.iniciarSiNoCorre(this)
         KeepaliveService.actualizarNotificacionSiCorre(this)
+        actualizarTextoRetrasoActual(configuracionLocal.obtenerRetrasoCancelacionSegundos())
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
         actualizarAvisosPermisos()
@@ -308,6 +332,38 @@ class ConfigActivity : Activity() {
             tokenWarningText.visibility = View.VISIBLE
         } else {
             tokenWarningText.visibility = View.GONE
+        }
+        val retrasoActual = configuracionLocal.obtenerRetrasoCancelacionSegundos()
+        actualizarTextoRetrasoActual(retrasoActual)
+        retrasoSegundosInput.setText(retrasoActual.toString())
+    }
+
+    private fun actualizarTextoRetrasoActual(segundos: Int) {
+        retrasoActualText.text = if (segundos == 0) {
+            getString(R.string.retraso_actual_inmediato)
+        } else {
+            getString(R.string.retraso_actual_segundos_format, segundos)
+        }
+    }
+
+    private fun aplicarRetraso(segundos: Int) {
+        configuracionLocal.guardarRetrasoCancelacionSegundos(segundos)
+        retrasoSegundosInput.error = null
+        retrasoSegundosInput.setText(segundos.toString())
+        actualizarTextoRetrasoActual(segundos)
+        retrasoStatusText.text = getString(R.string.retraso_guardado_message)
+        retrasoStatusText.setTextColor(Color.parseColor("#2E7D32"))
+        retrasoStatusText.visibility = View.VISIBLE
+    }
+
+    private fun aplicarRetrasoDesdeCampo() {
+        when (val resultado = ValidadorRetrasoCancelacion.validar(retrasoSegundosInput.text?.toString())) {
+            is ResultadoValidacionRetraso.Valido -> aplicarRetraso(resultado.segundos)
+            is ResultadoValidacionRetraso.Invalido -> {
+                retrasoStatusText.text = resultado.mensajeError
+                retrasoStatusText.setTextColor(Color.parseColor("#B00020"))
+                retrasoStatusText.visibility = View.VISIBLE
+            }
         }
     }
 
