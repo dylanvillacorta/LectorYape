@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/itemRoot"
+    android:id="@+id/item_diagnostico_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
     android:padding="10dp">
 
     <TextView
-        android:id="@+id/txtItemCategoria"
+        android:id="@+id/tv_item_diagnostico_categoria"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:textSize="12sp"
@@ -15,7 +15,7 @@
         android:visibility="gone" />
 
     <TextView
-        android:id="@+id/txtItemHeader"
+        android:id="@+id/tv_item_diagnostico_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
@@ -23,7 +23,7 @@
         android:textSize="12sp" />
 
     <TextView
-        android:id="@+id/txtItemApp"
+        android:id="@+id/tv_item_diagnostico_app"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
@@ -32,7 +32,7 @@
         android:textStyle="bold" />
 
     <TextView
-        android:id="@+id/txtItemTitle"
+        android:id="@+id/tv_item_diagnostico_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"

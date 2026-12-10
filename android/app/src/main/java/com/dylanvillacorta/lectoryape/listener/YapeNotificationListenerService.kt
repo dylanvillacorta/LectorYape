@@ -14,6 +14,10 @@ import android.util.Log
 import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.data.ConfiguracionLocal
 import com.dylanvillacorta.lectoryape.data.LectorYapeDatabase
+import com.dylanvillacorta.lectoryape.diagnostico.CaptureEvent
+import com.dylanvillacorta.lectoryape.diagnostico.DiagnosticoLogStore
+import com.dylanvillacorta.lectoryape.diagnostico.NotificationExtractor
+import com.dylanvillacorta.lectoryape.diagnostico.NotificationRecordSerializer
 import com.dylanvillacorta.lectoryape.listener.NotificationLogFormatter.LOG_TAG
 import com.dylanvillacorta.lectoryape.sync.EncoladorLimpieza
 import com.dylanvillacorta.lectoryape.sync.EncoladorPublicador
@@ -78,6 +82,16 @@ class YapeNotificationListenerService : NotificationListenerService() {
 
     @Volatile
     internal var relojRebindElapsedMs: () -> Long = { SystemClock.elapsedRealtime() }
+
+    @Volatile
+    internal var proveedorModoDiagnostico: () -> Boolean = {
+        configuracionLocal.obtenerModoDiagnostico()
+    }
+
+    @Volatile
+    internal var proveedorLogStoreDiagnostico: () -> DiagnosticoLogStore = {
+        DiagnosticoLogStore.getInstance(applicationContext)
+    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -230,6 +244,11 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 return
             }
 
+            registrarDiagnosticoSeguro(
+                sbn = sbn,
+                evento = if (origen == "CONNECTED") CaptureEvent.ACTIVA_AL_CONECTAR else CaptureEvent.POSTED,
+            )
+
             val notificacion = sbn.notification
             val flags = notificacion?.flags ?: 0
             val extras = notificacion?.extras
@@ -310,6 +329,11 @@ class YapeNotificationListenerService : NotificationListenerService() {
                 )
             ) {
                 coordinador.cancelarEspera(sbn.key, sbn.postTime)
+                if (proveedorModoDiagnostico()) {
+                    serviceScope.launch {
+                        registrarDiagnosticoSeguro(sbn, CaptureEvent.REMOVED)
+                    }
+                }
             }
             val policy = NotificationLogFormatter.resolveLogPolicy(
                 packageName = sbn.packageName,
@@ -338,6 +362,21 @@ class YapeNotificationListenerService : NotificationListenerService() {
             }
         } catch (ex: Exception) {
             Log.e(LOG_TAG, "Error al procesar notificacion REMOVED: ${ex.javaClass.simpleName}", ex)
+        }
+    }
+
+    private fun registrarDiagnosticoSeguro(sbn: StatusBarNotification, evento: CaptureEvent) {
+        try {
+            if (!proveedorModoDiagnostico()) return
+            val record = NotificationExtractor.extract(
+                context = applicationContext,
+                sbn = sbn,
+                evento = evento,
+            )
+            val line = NotificationRecordSerializer.serialize(record)
+            proveedorLogStoreDiagnostico().appendAsync(line)
+        } catch (t: Throwable) {
+            Log.w(LOG_TAG, "Fallo no fatal en modo diagnostico: ${t.javaClass.simpleName}")
         }
     }
 

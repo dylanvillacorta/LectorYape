@@ -15,19 +15,19 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="@string/title_detail"
+            android:text="@string/title_diagnostico_detalle"
             android:textSize="18sp"
             android:textStyle="bold" />
 
         <Button
-            android:id="@+id/btnCopyJson"
+            android:id="@+id/btn_diagnostico_copy_json"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="@string/btn_copy_json" />
+            android:text="@string/diagnostico_btn_copy_json" />
     </LinearLayout>
 
     <LinearLayout
-        android:id="@+id/layoutReconocimientoDetail"
+        android:id="@+id/layout_diagnostico_detail_reconocimiento"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
@@ -36,7 +36,7 @@
         android:padding="10dp">
 
         <TextView
-            android:id="@+id/txtDetailCategoria"
+            android:id="@+id/tv_detail_categoria"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:textColor="#212121"
@@ -44,7 +44,7 @@
             android:textStyle="bold" />
 
         <TextView
-            android:id="@+id/txtDetailEsquema"
+            android:id="@+id/tv_detail_esquema"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -52,7 +52,7 @@
             android:textSize="13sp" />
 
         <TextView
-            android:id="@+id/txtDetailRemitente"
+            android:id="@+id/tv_detail_remitente"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -60,7 +60,7 @@
             android:textSize="13sp" />
 
         <TextView
-            android:id="@+id/txtDetailMonto"
+            android:id="@+id/tv_detail_monto"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -68,7 +68,7 @@
             android:textSize="13sp" />
 
         <TextView
-            android:id="@+id/txtDetailCodigo"
+            android:id="@+id/tv_detail_codigo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -76,7 +76,7 @@
             android:textSize="13sp" />
 
         <TextView
-            android:id="@+id/txtDetailError"
+            android:id="@+id/tv_detail_error"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
@@ -92,7 +92,7 @@
         android:layout_weight="1">
 
         <TextView
-            android:id="@+id/txtJsonDetail"
+            android:id="@+id/tv_detail_json"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:fontFamily="monospace"

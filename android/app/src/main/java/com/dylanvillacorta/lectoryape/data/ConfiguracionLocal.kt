@@ -126,6 +126,14 @@ class ConfiguracionLocal internal constructor(
         return obtenerRetrasoCancelacionSegundos() * 1_000L
     }
 
+    // commit() intencional para persistir de inmediato el estado para el listener en segundo plano.
+    @SuppressLint("ApplySharedPref")
+    fun guardarModoDiagnostico(activo: Boolean) {
+        prefs.edit().putBoolean(KEY_MODO_DIAGNOSTICO, activo).commit()
+    }
+
+    fun obtenerModoDiagnostico(): Boolean = prefs.getBoolean(KEY_MODO_DIAGNOSTICO, false)
+
     // commit() intencional para persistir de inmediato el retraso ante force-stop o reinicio.
     @SuppressLint("ApplySharedPref")
     fun guardarRetrasoCancelacionSegundos(segundos: Int) {
@@ -349,6 +357,7 @@ class ConfiguracionLocal internal constructor(
         const val KEY_LATIDO_DETALLE = "ultimo_latido_detalle"
         const val KEY_LATIDO_OCURRIDO_EN = "ultimo_latido_ocurrido_en"
         const val KEY_RETRASO_CANCELACION_SEGUNDOS = "retraso_cancelacion_segundos"
+        const val KEY_MODO_DIAGNOSTICO = "modo_diagnostico"
         const val RETRASO_CANCELACION_DEFAULT_SEGUNDOS = 10
         const val RETRASO_CANCELACION_MIN_SEGUNDOS = 0
         const val RETRASO_CANCELACION_MAX_SEGUNDOS = 300

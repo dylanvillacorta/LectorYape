@@ -21,6 +21,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
@@ -63,6 +64,7 @@ class ConfigActivity : Activity() {
     private lateinit var retrasoStatusText: TextView
     private lateinit var notificationAccessStatusText: TextView
     private lateinit var batteryOptimizationStatusText: TextView
+    private lateinit var switchModoDiagnostico: Switch
 
     private var observacionScope: CoroutineScope? = null
     private var guiaDialog: AlertDialog? = null
@@ -150,6 +152,14 @@ class ConfigActivity : Activity() {
             }
         }
 
+        switchModoDiagnostico = findViewById(R.id.sw_modo_diagnostico)
+        actualizarSwitchModoDiagnostico()
+        findViewById<Button>(R.id.btn_abrir_diagnostico).setOnClickListener {
+            if (puedeLanzarActividad()) {
+                lanzadorIntent(Intent(this, DiagnosticoActivity::class.java))
+            }
+        }
+
         if (savedInstanceState != null) {
             solicitudPermisoEnCurso = savedInstanceState.getBoolean(
                 STATE_SOLICITUD_PERMISO_EN_CURSO,
@@ -168,6 +178,7 @@ class ConfigActivity : Activity() {
         actualizarTextoRetrasoActual(configuracionLocal.obtenerRetrasoCancelacionSegundos())
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
+        actualizarSwitchModoDiagnostico()
         actualizarAvisosPermisos()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registrarCallbackAtrasApi33()
@@ -207,6 +218,7 @@ class ConfigActivity : Activity() {
         actualizarTextoRetrasoActual(configuracionLocal.obtenerRetrasoCancelacionSegundos())
         actualizarEstadoPermisoNotificaciones()
         actualizarEstadoExencionBateria()
+        actualizarSwitchModoDiagnostico()
         actualizarAvisosPermisos()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registrarCallbackAtrasApi33()
@@ -244,6 +256,14 @@ class ConfigActivity : Activity() {
         val callback = callbackAtrasApi33 as? OnBackInvokedCallback ?: return
         onBackInvokedDispatcher.unregisterOnBackInvokedCallback(callback)
         callbackAtrasApi33 = null
+    }
+
+    private fun actualizarSwitchModoDiagnostico() {
+        switchModoDiagnostico.setOnCheckedChangeListener(null)
+        switchModoDiagnostico.isChecked = configuracionLocal.obtenerModoDiagnostico()
+        switchModoDiagnostico.setOnCheckedChangeListener { _, isChecked ->
+            configuracionLocal.guardarModoDiagnostico(isChecked)
+        }
     }
 
     internal fun manejarNavegacionAtras() {
