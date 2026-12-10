@@ -181,8 +181,8 @@ class KeepaliveService : Service() {
         private const val LOG_TAG = "LectorYapeKeepalive"
         private const val LISTENER_SERVICE_CLASS =
             "com.dylanvillacorta.lectoryape.listener.YapeNotificationListenerService"
-        private const val CONFIG_ACTIVITY_CLASS =
-            "com.dylanvillacorta.lectoryape.ui.ConfigActivity"
+        private const val VISOR_ACTIVITY_CLASS =
+            "com.dylanvillacorta.lectoryape.ui.VisorEventosActivity"
         private const val ENABLED_NOTIFICATION_LISTENERS_KEY = "enabled_notification_listeners"
 
         private val corriendo = AtomicBoolean(false)
@@ -362,16 +362,20 @@ class KeepaliveService : Service() {
             return construirNotificacionParaEstado(context, faltantes, texto)
         }
 
+        internal fun construirIntentNotificacion(context: Context): Intent {
+            return Intent().setComponent(
+                ComponentName(context, VISOR_ACTIVITY_CLASS)
+            ).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+        }
+
         internal fun construirNotificacionParaEstado(
             context: Context,
             faltantes: List<RequisitoFaltante>,
             texto: String = construirTextoNotificacion(context, faltantes)
         ): Notification {
-            val launchIntent = Intent().setComponent(
-                ComponentName(context, CONFIG_ACTIVITY_CLASS)
-            ).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            }
+            val launchIntent = construirIntentNotificacion(context)
             val pendingIntent = PendingIntent.getActivity(
                 context,
                 0,
