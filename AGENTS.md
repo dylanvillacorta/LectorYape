@@ -370,10 +370,11 @@ Jerarquía ante conflicto: `AGENTS.md` > `contracts/openapi/openapi.yaml` > `doc
   presentado con el motivo, la alternativa sin dependencia y su coste en RAM y tamaño del APK.
 - **Organización del código:** definida en `docs/ARQUITECTURA.md`.
   - Android (paquetes de `android/app`): `keepalive` (servicio en primer plano, `requestRebind`, `BOOT_COMPLETED`),
-    `listener` (`NotificationListenerService`; escribe en `data`), `data` (Room: entidades, DAO, migraciones), `sync`
-    (WorkManager: publicador, limpieza diaria; latido desde el servicio en primer plano; usa `data` y `net`), `net`
-    (cliente HTTP escrito a mano según el contrato, con OkHttp y `kotlinx-serialization`) y `ui` (Views XML: formulario
-    de servidor y token, visor de eventos). `ui` solo lee `data` y la configuración; nunca importa `listener` ni `net`.
+    `listener` (`NotificationListenerService`; escribe en `data` y, si el modo diagnóstico está activo, en `diagnostico`),
+    `data` (Room: entidades, DAO, migraciones; configuración), `diagnostico` (captura, almacenamiento JSONL UTF-8 con tope de 5 MB y proveedor de archivos de solo lectura para modo diagnóstico),
+    `sync` (WorkManager: publicador, limpieza diaria; latido desde el servicio en primer plano; usa `data` y `net`),
+    `net` (cliente HTTP escrito a mano según el contrato, con OkHttp y `kotlinx-serialization`) y `ui` (Views XML: formulario
+    de servidor y token, visor de eventos y pantalla de diagnóstico). `listener` y `ui` pueden usar `diagnostico`; `ui` solo lee `data`, `diagnostico` y la configuración, nunca importa `listener` ni `net`.
     Un cambio de esquema Room exige migración y su prueba con `MigrationTestHelper`; prohibido
     `fallbackToDestructiveMigration` (borraría pagos pendientes del equipo).
   - Servidor (`server/`): `cmd/server` (arranque) → `internal/<dominio>` (`pagos`, `latidos`: handlers que implementan
@@ -456,13 +457,12 @@ Para cambios exclusivos de documentación (`docs/` o `AGENTS.md`) basta con revi
   `android/app/build/outputs/apk/release/`), imagen Docker construida y probada en local (`bash
   scripts/verify-docker.sh`: arranque contra el Postgres de desarrollo, migraciones aplicadas, healthcheck `GET
   /health`, usuario no-root), APK firmado en local como `LectorYape-vX.Y.Z.apk` con el keystore fuera del repositorio
-  (ruta y contraseñas por variables de entorno) y APK del inspector firmado como
-  `LectorYape-Inspector-vA.B.C.apk` (con su versión propia de `android/inspector/VERSION`), memoria y resistencia
+  (ruta y contraseñas por variables de entorno), memoria y resistencia
   comprobadas en el emulador con `bash scripts/emulator-check.sh` (TOTAL PSS de `adb shell dumpsys meminfo` con la app
   en reposo y la UI cerrada de 50 MB o menos; si lo supera, es un fallo y no se llega a G1), notas de release en
   español y PR hacia `main` en verde.
 - **Puerta de producción (G1):** hacer merge a `main`, crear el tag `vX.Y.Z`, publicar el GitHub Release con
-  `LectorYape-vX.Y.Z.apk` y `LectorYape-Inspector-vA.B.C.apk` adjuntos y subir el manifiesto multi-arquitectura
+  `LectorYape-vX.Y.Z.apk` adjunto y subir el manifiesto multi-arquitectura
   (`linux/amd64`, `linux/arm64`) a GHCR
   (`ghcr.io/dylanvillacorta/lectoryape-server`); la imagen la publica `.github/workflows/docker.yml` al empujar el tag.
   Requiere el mensaje único de G1 y esperar un sí explícito del usuario. Ese único sí cubre todo lo anterior; tras él se

@@ -1,12 +1,13 @@
-package com.dylanvillacorta.lectoryape.inspector
+package com.dylanvillacorta.lectoryape.diagnostico
 
+import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.esquemas.CatalogoEsquemas
 import com.dylanvillacorta.lectoryape.esquemas.CategoriaReconocimiento
 import com.dylanvillacorta.lectoryape.esquemas.ReconocedorNotificaciones
 import com.dylanvillacorta.lectoryape.esquemas.Reconocimiento
 import org.json.JSONObject
 
-enum class CategoriaInspector {
+enum class CategoriaDiagnostico {
     RECONOCIDA,
     PAQUETE_SIN_ESQUEMA,
     NO_ES_PAGO,
@@ -16,7 +17,7 @@ enum class CategoriaInspector {
     ERROR_RECONOCIMIENTO;
 
     companion object {
-        fun desdeEsquemas(categoria: CategoriaReconocimiento): CategoriaInspector {
+        fun desdeEsquemas(categoria: CategoriaReconocimiento): CategoriaDiagnostico {
             return when (categoria) {
                 CategoriaReconocimiento.RECONOCIDA -> RECONOCIDA
                 CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA -> PAQUETE_SIN_ESQUEMA
@@ -30,7 +31,7 @@ enum class CategoriaInspector {
 }
 
 data class RegistroReconocimiento(
-    val categoria: CategoriaInspector,
+    val categoria: CategoriaDiagnostico,
     val esquemaId: String? = null,
     val remitente: String? = null,
     val monto: String? = null,
@@ -41,8 +42,8 @@ data class RegistroReconocimiento(
 
 enum class FiltroLista {
     TODAS,
-    SOLO_YAPE,
-    SOLO_SIN_ESQUEMA,
+    RECONOCIDAS,
+    SIN_ESQUEMA,
 }
 
 data class ContadoresYape(
@@ -60,7 +61,7 @@ data class PresentacionFila(
     val contentDescription: String = "",
 )
 
-object InspectorReconocimiento {
+object DiagnosticoReconocimiento {
 
     const val PAQUETE_SHELL = "com.android.shell"
     const val MAX_ERROR_LENGTH = 200
@@ -90,7 +91,7 @@ object InspectorReconocimiento {
         texto: CharSequence?,
         textoLargo: CharSequence?,
         esResumenDeGrupo: Boolean = false,
-        versionInspector: String? = BuildConfig.VERSION_NAME,
+        versionApp: String? = BuildConfig.VERSION_NAME,
         permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
         evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
             ReconocedorNotificaciones::reconocer,
@@ -104,17 +105,17 @@ object InspectorReconocimiento {
                 esResumenDeGrupo,
             )
             RegistroReconocimiento(
-                categoria = CategoriaInspector.desdeEsquemas(resultado.categoria),
+                categoria = CategoriaDiagnostico.desdeEsquemas(resultado.categoria),
                 esquemaId = resultado.esquemaId,
                 remitente = resultado.remitente,
                 monto = resultado.monto,
                 codigoSeguridad = resultado.codigoSeguridad,
-                version = versionInspector,
+                version = versionApp,
             )
         } catch (t: Throwable) {
             RegistroReconocimiento(
-                categoria = CategoriaInspector.ERROR_RECONOCIMIENTO,
-                version = versionInspector,
+                categoria = CategoriaDiagnostico.ERROR_RECONOCIMIENTO,
+                version = versionApp,
                 error = formatearErrorAcotado(t),
             )
         }
@@ -133,7 +134,7 @@ object InspectorReconocimiento {
             versionGuardada = optNullableString(recObj, "version")
             val catNombre = optNullableString(recObj, "categoria")
             val categoria = catNombre?.let { nombre ->
-                CategoriaInspector.entries.firstOrNull { it.name == nombre }
+                CategoriaDiagnostico.entries.firstOrNull { it.name == nombre }
             }
             if (categoria != null && versionGuardada == versionActual) {
                 return RegistroReconocimiento(
@@ -162,38 +163,31 @@ object InspectorReconocimiento {
             texto = texto,
             textoLargo = textoLargo,
             esResumenDeGrupo = isGroupSummary,
-            versionInspector = versionGuardada,
+            versionApp = versionGuardada,
             permitirShell = permitirShell,
             evaluador = evaluador,
         )
     }
 
     fun cumpleFiltro(
-        categoria: CategoriaInspector,
+        categoria: CategoriaDiagnostico,
         filtro: FiltroLista,
-        packageName: String? = null,
-        permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
     ): Boolean {
         return when (filtro) {
             FiltroLista.TODAS -> true
-            FiltroLista.SOLO_YAPE -> when (categoria) {
-                CategoriaInspector.OTRO_PAQUETE -> false
-                CategoriaInspector.ERROR_RECONOCIMIENTO ->
-                    packageName == null || paqueteEfectivo(packageName, permitirShell) == CatalogoEsquemas.PAQUETE_YAPE
-                else -> true
-            }
-            FiltroLista.SOLO_SIN_ESQUEMA -> categoria == CategoriaInspector.PAQUETE_SIN_ESQUEMA
+            FiltroLista.RECONOCIDAS -> categoria == CategoriaDiagnostico.RECONOCIDA
+            FiltroLista.SIN_ESQUEMA -> categoria == CategoriaDiagnostico.PAQUETE_SIN_ESQUEMA
         }
     }
 
     fun esDeYape(
-        categoria: CategoriaInspector,
+        categoria: CategoriaDiagnostico,
         packageName: String?,
         permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
     ): Boolean {
         return when (categoria) {
-            CategoriaInspector.OTRO_PAQUETE -> false
-            CategoriaInspector.ERROR_RECONOCIMIENTO ->
+            CategoriaDiagnostico.OTRO_PAQUETE -> false
+            CategoriaDiagnostico.ERROR_RECONOCIMIENTO ->
                 packageName != null && paqueteEfectivo(packageName, permitirShell) == CatalogoEsquemas.PAQUETE_YAPE
             else -> true
         }
@@ -209,7 +203,7 @@ object InspectorReconocimiento {
     ): PresentacionFila {
         val esRemoved = evento == CaptureEvent.REMOVED.name
         val base = when (reconocimiento.categoria) {
-            CategoriaInspector.RECONOCIDA -> {
+            CategoriaDiagnostico.RECONOCIDA -> {
                 val esquema = reconocimiento.esquemaId ?: "-"
                 val remitente = reconocimiento.remitente ?: "-"
                 val monto = reconocimiento.monto ?: "-"
@@ -225,7 +219,7 @@ object InspectorReconocimiento {
                     else COLOR_FONDO_RECONOCIDA to COLOR_ETIQUETA_RECONOCIDA,
                 )
             }
-            CategoriaInspector.PAQUETE_SIN_ESQUEMA -> {
+            CategoriaDiagnostico.PAQUETE_SIN_ESQUEMA -> {
                 val texto = textoVisible?.takeIf { it.isNotBlank() }
                     ?: title?.takeIf { it.isNotBlank() }
                     ?: "(sin texto)"
@@ -241,7 +235,7 @@ object InspectorReconocimiento {
                     else COLOR_FONDO_SIN_ESQUEMA to COLOR_ETIQUETA_SIN_ESQUEMA,
                 )
             }
-            CategoriaInspector.NO_ES_PAGO -> {
+            CategoriaDiagnostico.NO_ES_PAGO -> {
                 val detalle = title?.takeIf { it.isNotBlank() }
                     ?: textoVisible?.takeIf { it.isNotBlank() }
                     ?: "(sin contenido)"
@@ -256,8 +250,8 @@ object InspectorReconocimiento {
                     COLOR_FONDO_IGNORADA to COLOR_ETIQUETA_IGNORADA,
                 )
             }
-            CategoriaInspector.RESUMEN_DE_GRUPO,
-            CategoriaInspector.VACIA -> {
+            CategoriaDiagnostico.RESUMEN_DE_GRUPO,
+            CategoriaDiagnostico.VACIA -> {
                 val etiqueta = if (esRemoved) {
                     "YAPE · IGNORADA (resumen de grupo o vacía, eliminada)"
                 } else {
@@ -269,7 +263,7 @@ object InspectorReconocimiento {
                     COLOR_FONDO_IGNORADA to COLOR_ETIQUETA_IGNORADA,
                 )
             }
-            CategoriaInspector.ERROR_RECONOCIMIENTO -> {
+            CategoriaDiagnostico.ERROR_RECONOCIMIENTO -> {
                 val etiqueta = if (esRemoved) {
                     "ERROR DE RECONOCIMIENTO (eliminada)"
                 } else {
@@ -285,10 +279,10 @@ object InspectorReconocimiento {
                     else COLOR_FONDO_SIN_ESQUEMA to COLOR_ETIQUETA_SIN_ESQUEMA,
                 )
             }
-            CategoriaInspector.OTRO_PAQUETE -> {
+            CategoriaDiagnostico.OTRO_PAQUETE -> {
                 Triple(
                     null,
-                    title?.takeIf { it.isNotBlank() } ?: "(sin titulo)",
+                    title?.takeIf { it.isNotBlank() } ?: "(sin título)",
                     COLOR_FONDO_OTRO to COLOR_ETIQUETA_OTRO,
                 )
             }
@@ -298,10 +292,9 @@ object InspectorReconocimiento {
         val detalle = base.second
         val (fondoColor, etiquetaColor) = base.third
         val partesDescripcion = buildList {
-            add(etiqueta ?: "Otra aplicacion")
-            tiempoDisplay?.takeIf { it.isNotBlank() }?.let(::add)
-            evento?.takeIf { it.isNotBlank() }?.let(::add)
-            appDisplay?.takeIf { it.isNotBlank() }?.let(::add)
+            if (!etiqueta.isNullOrBlank()) add(etiqueta)
+            if (!appDisplay.isNullOrBlank()) add(appDisplay)
+            if (!tiempoDisplay.isNullOrBlank()) add(tiempoDisplay)
             add(detalle)
         }
         return PresentacionFila(
@@ -309,36 +302,23 @@ object InspectorReconocimiento {
             detalle = detalle,
             fondoColor = fondoColor,
             etiquetaColor = etiquetaColor,
-            contentDescription = partesDescripcion.joinToString(separator = ", "),
+            contentDescription = partesDescripcion.joinToString(". "),
         )
     }
 
-    internal fun formatearErrorAcotado(t: Throwable): String {
-        val nombre = try {
-            t.javaClass.simpleName.ifBlank { t.javaClass.name }
-        } catch (_: Throwable) {
-            "Throwable"
-        }
-        val mensaje = try {
-            t.message?.replace('\n', ' ')?.replace('\r', ' ')?.trim().orEmpty()
-        } catch (_: Throwable) {
-            ""
-        }
-        val completo = if (mensaje.isNotEmpty()) "$nombre: $mensaje" else nombre
+    internal fun optNullableString(obj: JSONObject?, key: String): String? {
+        if (obj == null || !obj.has(key) || obj.isNull(key)) return null
+        return obj.opt(key)?.toString()
+    }
+
+    private fun formatearErrorAcotado(t: Throwable): String {
+        val nombre = t.javaClass.simpleName.ifBlank { "Throwable" }
+        val msg = t.message?.trim().orEmpty()
+        val completo = if (msg.isNotEmpty()) "$nombre: $msg" else nombre
         return acotarMensaje(completo)
     }
 
     private fun acotarMensaje(texto: String): String {
-        val limpio = texto.replace('\n', ' ').replace('\r', ' ').trim()
-        return if (limpio.length > MAX_ERROR_LENGTH) {
-            limpio.take(MAX_ERROR_LENGTH - 3) + "..."
-        } else {
-            limpio
-        }
-    }
-
-    fun optNullableString(obj: JSONObject?, key: String): String? {
-        if (obj == null || obj.isNull(key)) return null
-        return obj.optString(key, "").takeIf { it.isNotBlank() && it != "null" }
+        return if (texto.length <= MAX_ERROR_LENGTH) texto else texto.take(MAX_ERROR_LENGTH)
     }
 }

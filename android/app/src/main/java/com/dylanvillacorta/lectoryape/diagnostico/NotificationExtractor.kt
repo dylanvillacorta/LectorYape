@@ -1,4 +1,4 @@
-package com.dylanvillacorta.lectoryape.inspector
+package com.dylanvillacorta.lectoryape.diagnostico
 
 import android.app.KeyguardManager
 import android.app.Notification
@@ -17,6 +17,7 @@ import android.os.Build
 import android.os.PowerManager
 import android.service.notification.StatusBarNotification
 import android.util.SparseArray
+import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.esquemas.ReconocedorNotificaciones
 import com.dylanvillacorta.lectoryape.esquemas.Reconocimiento
 
@@ -46,7 +47,7 @@ object NotificationExtractor {
         sbn: StatusBarNotification,
         evento: CaptureEvent,
         nowMs: Long = System.currentTimeMillis(),
-        versionInspector: String = BuildConfig.VERSION_NAME,
+        versionApp: String = BuildConfig.VERSION_NAME,
         permitirShell: Boolean = BuildConfig.ALLOW_SHELL_NOTIFICATIONS,
         evaluador: (String?, CharSequence?, CharSequence?, CharSequence?, Boolean) -> Reconocimiento =
             ReconocedorNotificaciones::reconocer,
@@ -70,13 +71,13 @@ object NotificationExtractor {
         val notificationDetails = safeRead { sbn.notification }?.let { extractNotification(it, includePublicVersion = true) }
         val reconocimiento = if (evento == CaptureEvent.POSTED || evento == CaptureEvent.ACTIVA_AL_CONECTAR) {
             val extras = notificationDetails?.extras
-            InspectorReconocimiento.reconocer(
+            DiagnosticoReconocimiento.reconocer(
                 packageName = packageName,
                 titulo = extras?.get("android.title") as? String,
                 texto = extras?.get("android.text") as? String,
                 textoLargo = extras?.get("android.bigText") as? String,
                 esResumenDeGrupo = notificationDetails?.isGroupSummary == true,
-                versionInspector = versionInspector,
+                versionApp = versionApp,
                 permitirShell = permitirShell,
                 evaluador = evaluador,
             )
@@ -99,7 +100,6 @@ object NotificationExtractor {
             isOngoing = safeRead { sbn.isOngoing },
             isClearable = safeRead { sbn.isClearable },
             isGroup = safeRead { sbn.isGroup },
-            // UserHandle no expone un getter publico de id entero; toString() es API publica estable (p. ej. "UserHandle{0}").
             userId = safeRead { sbn.user?.toString() },
             pantallaBloqueada = safeRead { keyguardManager?.isKeyguardLocked },
             pantallaEncendida = safeRead { powerManager?.isInteractive },

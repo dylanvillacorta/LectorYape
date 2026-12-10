@@ -33,7 +33,7 @@
     <string name="btn_open_events">Ver pagos capturados</string>
     <string name="btn_configuracion">Configuración</string>
     <string name="events_config_warning">Falta configurar: toca para abrir Configuración</string>
-    <string name="title_visor_eventos">Pagos capturados</string>
+    <string name="title_visor_eventos">LectorYape</string>
     <string name="btn_back">Volver</string>
     <string name="events_empty">No hay pagos registrados en este periodo.</string>
     <plurals name="events_count_format">
@@ -113,4 +113,41 @@
 
     <string name="guia_titulo_configuracion_servidor">Guía: Configuración del servidor</string>
     <string name="guia_cuerpo_configuracion_servidor">Por qué hace falta: sin la URL del servidor y el token de la app, los pagos capturados quedan solo en el teléfono y no se envían.\n\nPasos en Android 13:\n1. Toca «Abrir ajustes» para ir directo al formulario de URL y token.\n2. Ingresa la URL del servidor empezando por https:// (sin barra final).\n3. Pega el token secreto de la app entregado por el administrador.\n4. Toca «Guardar» y luego «Probar conexión» para confirmar respuesta OK.</string>
+
+    <string name="label_modo_diagnostico">Modo diagnóstico</string>
+    <string name="aviso_modo_diagnostico">Aviso: captura el contenido completo de las notificaciones de Yape, incluidos nombres de quienes pagan; se queda solo en el teléfono; apagarlo y borrar al terminar.</string>
+    <string name="btn_abrir_diagnostico">Abrir diagnóstico</string>
+    <string name="title_diagnostico">Diagnóstico de notificaciones</string>
+    <string name="title_diagnostico_detalle">Detalle de notificación</string>
+    <string name="diagnostico_modo_activo">Modo diagnóstico: ACTIVO</string>
+    <string name="diagnostico_modo_inactivo">Modo diagnóstico: APAGADO</string>
+    <string name="diagnostico_records_count">Registros capturados: %1$d</string>
+    <string name="diagnostico_records_count_capped">Registros capturados: %1$d (mostrando los %2$d más recientes)</string>
+    <string name="diagnostico_records_count_filtered">Registros capturados: %1$d (filtro: %2$d)</string>
+    <string name="diagnostico_records_count_filtered_capped">Registros capturados: %1$d (filtro: %2$d, mostrando los %3$d más recientes)</string>
+    <string name="diagnostico_yape_stats">Yape en archivo: %1$d reconocidas · %2$d sin esquema · %3$d ignoradas</string>
+    <string name="diagnostico_yape_stats_with_errors">Yape en archivo: %1$d reconocidas · %2$d sin esquema · %3$d ignoradas · %4$d errores</string>
+    <string name="diagnostico_filter_all">Todas</string>
+    <string name="diagnostico_filter_recognized">Reconocidas</string>
+    <string name="diagnostico_filter_unmatched">Sin esquema</string>
+    <string name="diagnostico_empty_list">Aún no hay notificaciones capturadas.</string>
+    <string name="diagnostico_empty_filtered">No hay registros para el filtro seleccionado.</string>
+    <string name="diagnostico_btn_export_share">Exportar y compartir</string>
+    <string name="diagnostico_btn_clear">Borrar todo</string>
+    <string name="diagnostico_nothing_to_export">No hay registros para exportar.</string>
+    <string name="diagnostico_export_saved_downloads">Archivo guardado en Descargas: %1$s</string>
+    <string name="diagnostico_export_error">No se pudo exportar el archivo: %1$s</string>
+    <string name="diagnostico_share_chooser_title">Compartir diagnóstico</string>
+    <string name="diagnostico_clear_confirm_title">Borrar todos los registros</string>
+    <string name="diagnostico_clear_confirm_message">Se eliminarán permanentemente todos los registros de diagnóstico capturados en este teléfono.</string>
+    <string name="diagnostico_clear_confirm_yes">Borrar</string>
+    <string name="diagnostico_cancel">Cancelar</string>
+    <string name="diagnostico_btn_copy_json">Copiar JSON</string>
+    <string name="diagnostico_copied_json">JSON copiado al portapapeles.</string>
+    <string name="diagnostico_detail_categoria">Categoría: %1$s</string>
+    <string name="diagnostico_detail_esquema">Esquema: %1$s</string>
+    <string name="diagnostico_detail_remitente">Remitente: %1$s</string>
+    <string name="diagnostico_detail_monto">Monto: %1$s</string>
+    <string name="diagnostico_detail_codigo">Código: %1$s</string>
+    <string name="diagnostico_detail_error">Error: %1$s</string>
 </resources>

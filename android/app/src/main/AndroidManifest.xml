@@ -38,6 +38,22 @@
             android:name=".ui.ConfigActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.DiagnosticoActivity"
+            android:exported="false"
+            android:label="@string/title_diagnostico" />
+
+        <activity
+            android:name=".ui.DiagnosticoDetalleActivity"
+            android:exported="false"
+            android:label="@string/title_diagnostico_detalle" />
+
+        <provider
+            android:name=".diagnostico.DiagnosticoFileProvider"
+            android:authorities="${applicationId}.diagnostico.provider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <service
             android:name=".listener.YapeNotificationListenerService"
             android:exported="true"

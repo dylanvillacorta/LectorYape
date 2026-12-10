@@ -1,4 +1,4 @@
-package com.dylanvillacorta.lectoryape.inspector
+package com.dylanvillacorta.lectoryape.diagnostico
 
 import org.json.JSONArray
 import org.json.JSONObject

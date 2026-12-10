@@ -1,6 +1,7 @@
-package com.dylanvillacorta.lectoryape.inspector
+package com.dylanvillacorta.lectoryape.diagnostico
 
 import android.content.Context
+import com.dylanvillacorta.lectoryape.BuildConfig
 import com.dylanvillacorta.lectoryape.esquemas.ReconocedorNotificaciones
 import com.dylanvillacorta.lectoryape.esquemas.Reconocimiento
 import org.json.JSONObject
@@ -13,7 +14,6 @@ import java.io.InputStreamReader
 import java.io.OutputStream
 import java.io.OutputStreamWriter
 import java.io.RandomAccessFile
-import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.ArrayDeque
@@ -39,20 +39,17 @@ data class RecentRecordsPage(
     val filteredTotalCount: Int = summariesNewestFirst.size,
 )
 
-data class SharePayload(
-    val text: String,
-    val truncated: Boolean,
-    val includedCount: Int,
-    val totalCount: Int,
-)
-
-class NotificationLogStore(
+/**
+ * Almacenamiento JSON Lines en almacenamiento privado de la app con UTF-8 explicito,
+ * lectura por streams y rotacion atomica al superar el tope de 5 MB o de registros.
+ */
+class DiagnosticoLogStore(
     private val file: File,
     private val maxRecords: Int = DEFAULT_MAX_RECORDS,
     private val maxBytes: Long = DEFAULT_MAX_BYTES,
 ) {
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "inspector-jsonl-writer").apply { isDaemon = true }
+        Thread(runnable, "diagnostico-jsonl-writer").apply { isDaemon = true }
     }
     private val listeners = CopyOnWriteArraySet<() -> Unit>()
     private var cachedRecordCount: Int? = null
@@ -102,7 +99,7 @@ class NotificationLogStore(
     fun appendSync(jsonLine: String) {
         val currentCount = ensureInitializedAndSanitized()
         val sanitizedLine = jsonLine.replace('\n', ' ').replace('\r', ' ')
-        val bytes = (sanitizedLine + "\n").toByteArray(StandardCharsets.UTF_8)
+        val bytes = (sanitizedLine + "\n").toByteArray(Charsets.UTF_8)
         file.parentFile?.mkdirs()
         FileOutputStream(file, true).use { out ->
             out.write(bytes)
@@ -141,7 +138,7 @@ class NotificationLogStore(
         ensureInitializedAndSanitized()
         if (!file.exists()) return emptyList()
         val result = ArrayList<String>()
-        BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
+        BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8)).use { reader ->
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isNotBlank()) {
@@ -177,7 +174,7 @@ class NotificationLogStore(
         synchronized(this) {
             ensureInitializedAndSanitized()
             if (file.exists()) {
-                BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
+                BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8)).use { reader ->
                     while (true) {
                         val line = reader.readLine() ?: break
                         if (line.isBlank()) continue
@@ -192,7 +189,7 @@ class NotificationLogStore(
                         val summary = parsed.summary
                         val notifKey = parsed.notifKey
                         if (summary.evento == CaptureEvent.REMOVED.name) {
-                            if (notifKey != null && parsed.resolvedFromPosted == false) {
+                            if (notifKey != null && !parsed.resolvedFromPosted) {
                                 unresolvedRemovedKeys.add(notifKey)
                             }
                         } else {
@@ -208,13 +205,13 @@ class NotificationLogStore(
                                 val shouldCount = notifKey == null || countedYapeKeys.add(notifKey)
                                 if (shouldCount) {
                                     when (summary.reconocimiento.categoria) {
-                                        CategoriaInspector.RECONOCIDA -> reconocidas++
-                                        CategoriaInspector.PAQUETE_SIN_ESQUEMA -> sinEsquema++
-                                        CategoriaInspector.NO_ES_PAGO,
-                                        CategoriaInspector.RESUMEN_DE_GRUPO,
-                                        CategoriaInspector.VACIA -> ignoradas++
-                                        CategoriaInspector.ERROR_RECONOCIMIENTO ->
-                                            if (InspectorReconocimiento.esDeYape(
+                                        CategoriaDiagnostico.RECONOCIDA -> reconocidas++
+                                        CategoriaDiagnostico.PAQUETE_SIN_ESQUEMA -> sinEsquema++
+                                        CategoriaDiagnostico.NO_ES_PAGO,
+                                        CategoriaDiagnostico.RESUMEN_DE_GRUPO,
+                                        CategoriaDiagnostico.VACIA -> ignoradas++
+                                        CategoriaDiagnostico.ERROR_RECONOCIMIENTO ->
+                                            if (DiagnosticoReconocimiento.esDeYape(
                                                     summary.reconocimiento.categoria,
                                                     parsed.rawPackageName,
                                                     permitirShell,
@@ -222,17 +219,15 @@ class NotificationLogStore(
                                             ) {
                                                 errores++
                                             }
-                                        CategoriaInspector.OTRO_PAQUETE -> Unit
+                                        CategoriaDiagnostico.OTRO_PAQUETE -> Unit
                                     }
                                 }
                             }
                         }
 
-                        if (InspectorReconocimiento.cumpleFiltro(
+                        if (DiagnosticoReconocimiento.cumpleFiltro(
                                 summary.reconocimiento.categoria,
                                 filtro,
-                                parsed.rawPackageName,
-                                permitirShell,
                             )
                         ) {
                             filteredTotal++
@@ -247,7 +242,7 @@ class NotificationLogStore(
                 if (hasOutOfOrderPosted) {
                     recentFilteredOldestFirst.clear()
                     filteredTotal = 0
-                    BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
+                    BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8)).use { reader ->
                         while (true) {
                             val line = reader.readLine() ?: break
                             if (line.isBlank()) continue
@@ -259,11 +254,9 @@ class NotificationLogStore(
                                 versionActual = versionActual,
                             )
                             val summary = parsed.summary
-                            if (InspectorReconocimiento.cumpleFiltro(
+                            if (DiagnosticoReconocimiento.cumpleFiltro(
                                     summary.reconocimiento.categoria,
                                     filtro,
-                                    parsed.rawPackageName,
-                                    permitirShell,
                                 )
                             ) {
                                 filteredTotal++
@@ -304,46 +297,16 @@ class NotificationLogStore(
     fun exportTo(outputStream: OutputStream) {
         ensureInitializedAndSanitized()
         if (!file.exists()) return
-        FileInputStream(file).use { input ->
-            input.copyTo(outputStream)
-        }
-        outputStream.flush()
-    }
-
-    @Synchronized
-    fun readRawFileBytes(): ByteArray {
-        ensureInitializedAndSanitized()
-        return if (file.exists()) file.readBytes() else ByteArray(0)
-    }
-
-    fun buildSharePayload(maxShareBytes: Int = DEFAULT_MAX_SHARE_BYTES): SharePayload {
-        val lines = readLinesOldestFirst()
-        if (lines.isEmpty()) {
-            return SharePayload(text = "", truncated = false, includedCount = 0, totalCount = 0)
-        }
-        val selectedReversed = ArrayList<String>()
-        var accumulatedBytes = 0
-        for (i in lines.indices.reversed()) {
-            val lineWithNewline = lines[i] + "\n"
-            val lineBytes = lineWithNewline.toByteArray(StandardCharsets.UTF_8).size
-            if (accumulatedBytes + lineBytes > maxShareBytes) {
-                break
+        BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8)).use { reader ->
+            val writer = BufferedWriter(OutputStreamWriter(outputStream, Charsets.UTF_8))
+            while (true) {
+                val line = reader.readLine() ?: break
+                if (line.isBlank()) continue
+                writer.write(line)
+                writer.write("\n")
             }
-            selectedReversed.add(lineWithNewline)
-            accumulatedBytes += lineBytes
+            writer.flush()
         }
-        val truncated = selectedReversed.size < lines.size
-        val text = buildString {
-            for (i in selectedReversed.indices.reversed()) {
-                append(selectedReversed[i])
-            }
-        }
-        return SharePayload(
-            text = text,
-            truncated = truncated,
-            includedCount = selectedReversed.size,
-            totalCount = lines.size,
-        )
     }
 
     private fun ensureInitializedAndSanitized(): Int {
@@ -358,7 +321,7 @@ class NotificationLogStore(
         }
         trimIncompleteTrailingLineIfNeeded()
         var count = 0
-        BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
+        BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8)).use { reader ->
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isNotBlank()) {
@@ -398,7 +361,7 @@ class NotificationLogStore(
         }
         val tailLines = ArrayDeque<String>(maxRecords.coerceAtLeast(1))
         var totalLinesInFile = 0
-        BufferedReader(InputStreamReader(FileInputStream(file), StandardCharsets.UTF_8)).use { reader ->
+        BufferedReader(InputStreamReader(FileInputStream(file), Charsets.UTF_8)).use { reader ->
             while (true) {
                 val line = reader.readLine() ?: break
                 if (line.isBlank()) continue
@@ -423,7 +386,7 @@ class NotificationLogStore(
         val descending = tailLines.descendingIterator()
         while (descending.hasNext()) {
             val line = descending.next()
-            val lineSize = (line.toByteArray(StandardCharsets.UTF_8).size + 1).toLong()
+            val lineSize = (line.toByteArray(Charsets.UTF_8).size + 1).toLong()
             if (totalBytes + lineSize > maxBytes && keptReversed.isNotEmpty()) {
                 break
             }
@@ -434,7 +397,7 @@ class NotificationLogStore(
         val trimmed = keptReversed.asReversed()
         val tempFile = tempFileForTarget()
         FileOutputStream(tempFile, false).use { fos ->
-            BufferedWriter(OutputStreamWriter(fos, StandardCharsets.UTF_8)).use { writer ->
+            BufferedWriter(OutputStreamWriter(fos, Charsets.UTF_8)).use { writer ->
                 for (line in trimmed) {
                     writer.write(line)
                     writer.write("\n")
@@ -484,7 +447,7 @@ class NotificationLogStore(
     )
 
     private fun extractNotifKey(obj: JSONObject): NotifKey? {
-        val key = InspectorReconocimiento.optNullableString(obj, "key") ?: return null
+        val key = DiagnosticoReconocimiento.optNullableString(obj, "key") ?: return null
         val postTimeMs = (obj.opt("post_time_ms") as? Number)?.toLong() ?: return null
         return NotifKey(key, postTimeMs)
     }
@@ -500,14 +463,14 @@ class NotificationLogStore(
             val obj = JSONObject(line)
             val evento = obj.optString("evento", "?")
             val capturadoEnIso = obj.optString("capturado_en_iso", "")
-            val rawPackageName = InspectorReconocimiento.optNullableString(obj, "package_name")
+            val rawPackageName = DiagnosticoReconocimiento.optNullableString(obj, "package_name")
             val packageName = rawPackageName ?: "(sin paquete)"
-            val appName = InspectorReconocimiento.optNullableString(obj, "app_name")
+            val appName = DiagnosticoReconocimiento.optNullableString(obj, "app_name")
             val notifObj = obj.optJSONObject("notification")
             val extrasObj = notifObj?.optJSONObject("extras")
-            val title = InspectorReconocimiento.optNullableString(extrasObj, "android.title")
-            val textoLargo = InspectorReconocimiento.optNullableString(extrasObj, "android.bigText")
-            val texto = InspectorReconocimiento.optNullableString(extrasObj, "android.text")
+            val title = DiagnosticoReconocimiento.optNullableString(extrasObj, "android.title")
+            val textoLargo = DiagnosticoReconocimiento.optNullableString(extrasObj, "android.bigText")
+            val texto = DiagnosticoReconocimiento.optNullableString(extrasObj, "android.text")
             val textoVisible = textoLargo ?: texto ?: title
             val notifKey = extractNotifKey(obj)
             val postedRec = if (evento == CaptureEvent.REMOVED.name && notifKey != null) {
@@ -515,7 +478,7 @@ class NotificationLogStore(
             } else {
                 null
             }
-            val reconocimiento = postedRec ?: InspectorReconocimiento.desdeJson(
+            val reconocimiento = postedRec ?: DiagnosticoReconocimiento.desdeJson(
                 obj = obj,
                 permitirShell = permitirShell,
                 evaluador = evaluador,
@@ -542,12 +505,12 @@ class NotificationLogStore(
                     rawJsonLine = line,
                     evento = "?",
                     capturadoEnIso = "",
-                    packageName = "(linea invalida)",
+                    packageName = "(línea inválida)",
                     appName = null,
                     title = null,
                     textoVisible = null,
                     reconocimiento = RegistroReconocimiento(
-                        categoria = CategoriaInspector.OTRO_PAQUETE,
+                        categoria = CategoriaDiagnostico.OTRO_PAQUETE,
                     ),
                 ),
                 rawPackageName = null,
@@ -558,18 +521,17 @@ class NotificationLogStore(
     }
 
     companion object {
-        const val FILE_NAME = "notificaciones.jsonl"
+        const val FILE_NAME = "diagnostico.jsonl"
         const val DEFAULT_MAX_RECORDS = 5000
         const val DEFAULT_UI_MAX_RECORDS = 500
-        const val DEFAULT_MAX_BYTES = 20L * 1024L * 1024L
-        const val DEFAULT_MAX_SHARE_BYTES = 400 * 1024
+        const val DEFAULT_MAX_BYTES = 5L * 1024L * 1024L
 
         @Volatile
-        private var instance: NotificationLogStore? = null
+        private var instance: DiagnosticoLogStore? = null
 
-        fun getInstance(context: Context): NotificationLogStore {
+        fun getInstance(context: Context): DiagnosticoLogStore {
             return instance ?: synchronized(this) {
-                instance ?: NotificationLogStore(
+                instance ?: DiagnosticoLogStore(
                     file = File(context.applicationContext.filesDir, FILE_NAME),
                 ).also { instance = it }
             }

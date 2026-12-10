@@ -50,22 +50,22 @@ Módulos Gradle en `android/`:
 
 | Módulo | Tipo | Responsabilidad |
 | :--- | :--- | :--- |
-| `:app` | Aplicación (`com.dylanvillacorta.lectoryape`) | Servicio lector de pagos, persistencia Room, publicador, latidos y UI |
-| `:esquemas` | Biblioteca (`com.dylanvillacorta.lectoryape.esquemas`) | Catálogo versionado de esquemas de notificación y reconocedor compartido entre `:app` e `:inspector` |
-| `:inspector` | Aplicación (`com.dylanvillacorta.lectoryape.inspector`) | App de diagnóstico sin permisos de red para capturar notificaciones reales en JSON Lines |
+| `:app` | Aplicación (`com.dylanvillacorta.lectoryape`) | Servicio lector de pagos, persistencia Room, modo diagnóstico, publicador, latidos y UI |
+| `:esquemas` | Biblioteca (`com.dylanvillacorta.lectoryape.esquemas`) | Catálogo versionado de esquemas de notificación y reconocedor compartido |
 
 Paquetes de `:app`:
 
 | Paquete | Responsabilidad | Puede usar |
 | :--- | :--- | :--- |
 | `keepalive` | Servicio en primer plano con notificación fija, `requestRebind`, receptor de `BOOT_COMPLETED`, solicitud de exención de batería | `data`, `sync` |
-| `listener` | `NotificationListenerService`: filtra Yape, reconoce esquemas, guarda y cancela | `data`, `:esquemas` |
-| `data` | Room: entidades, DAO, base, migraciones; configuración (URL, token, `device_id`) | — |
+| `listener` | `NotificationListenerService`: filtra Yape, registra en `diagnostico` si está activo, reconoce esquemas, guarda y cancela | `data`, `diagnostico`, `:esquemas` |
+| `data` | Room: entidades, DAO, base, migraciones; configuración (URL, token, `device_id`, modo diagnóstico) | — |
+| `diagnostico` | Extractor completo de notificaciones, almacenamiento JSONL UTF-8 (tope 5 MB) y proveedor de archivos de solo lectura | `:esquemas` |
 | `sync` | WorkManager: publicador y limpieza diaria; bucle de latido que corre dentro del servicio en primer plano | `data`, `net` |
 | `net` | Cliente HTTP escrito a mano según el contrato (OkHttp + kotlinx-serialization) | — |
-| `ui` | Formulario de configuración y visor de eventos | `data` (solo lectura y configuración) |
+| `ui` | Visor de eventos, configuración y pantallas de diagnóstico | `data`, `diagnostico` (solo lectura y configuración) |
 
-`ui` nunca importa `listener` ni `net`.
+`listener` y `ui` pueden usar `diagnostico`; `ui` nunca importa `listener` ni `net`.
 
 ### 3.3 Flujo por notificación
 
@@ -412,16 +412,7 @@ reales:
   `id = 2147483647`, `flags = 1792` (incluye `FLAG_GROUP_SUMMARY`), sin título ni texto. No es un pago y el listener la
   ignora sin guardar ni cancelar.
 
-Para facilitar esta validación sin depender de Logcat ni modificar `LectorYape`, el módulo `android/inspector` generó un
-APK de diagnóstico separado (`LectorYape Inspector`, sin permisos de red, con versión propia en `android/inspector/VERSION`)
-que captura en almacenamiento interno (JSON Lines) todas las notificaciones de todas las apps con sus metadatos, extras
-completos y `publicVersion`. Desde la versión `0.2.0` (B19), el inspector integra el módulo compartido `:esquemas`
-(`ReconocedorNotificaciones` y `CatalogoEsquemas`) para adjuntar el objeto `reconocimiento` en cada captura `POSTED` o
-`ACTIVA_AL_CONECTAR` (y reconocer en memoria los registros previos sin reescribir el archivo), mostrar etiquetas
-accesibles, colores, filtros (`Todas`, `Solo Yape`, `Solo sin esquema`), contadores por categoría y un bloque de detalle
-sobre el JSON, además de declarar `<queries>` (`MAIN`/`LAUNCHER`) para resolver `app_name` en Android 11+. Desde la versión `0.3.0` (B20), muestra la categoría `NO_ES_PAGO` en gris con la etiqueta `YAPE · NO ES PAGO (promoción)` dentro de las ignoradas (excluida de `Solo sin esquema`), y re-evalúa en memoria cualquier registro antiguo cuyo `reconocimiento` falte, no tenga versión o tenga una versión distinta de la actual del inspector para aplicar el catálogo vigente sin reescribir el archivo. En la Etapa 1,
-el usuario lo instaló manualmente en el teléfono, concedió acceso a notificaciones, realizó yapes reales (incluyendo con
-pantalla bloqueada), exportó el archivo `.jsonl` desde la app y lo desinstaló al terminar el diagnóstico.
+Para diagnosticar notificaciones reales de Yape sin depender de Logcat ni mantener un segundo APK, LectorYape incluye un **Modo diagnóstico** integrado (apagado por defecto en Configuración) que captura en almacenamiento privado (`diagnostico.jsonl`, UTF-8, tope de 5 MB con rotación atómica) únicamente las notificaciones del paquete de Yape (y `com.android.shell` en debug) con sus metadatos, extras completos, `publicVersion` y el resultado de `ReconocedorNotificaciones`. Con el modo apagado tiene coste cero de memoria y no abre ningún archivo. La pantalla de Diagnóstico permite filtrar (`Todas`, `Reconocidas`, `Sin esquema`), revisar el detalle JSON, borrar todo y exportar/compartir el archivo completo. Históricamente, la Etapa 1 inicial se validó con el módulo separado `:inspector` antes de fusionarlo dentro de `:app`.
 
 ### Catálogo de esquemas de notificación
 
@@ -448,7 +439,7 @@ texto de la notificación.
 
 **Procedimiento para agregar un esquema nuevo:**
 
-1. Capturar la notificación real en el teléfono usando `LectorYape Inspector` (`.jsonl`).
+1. Activar el **Modo diagnóstico** en Configuración, capturar la notificación real de Yape y exportar el archivo `.jsonl`.
 2. Agregar el nuevo `EsquemaNotificacion` con un `id` en MAYÚSCULAS y versión nueva (por ejemplo `_V2` o nombre
    específico del formato) en `CatalogoEsquemas` junto con sus pruebas unitarias en `:esquemas`.
 3. Documentar el esquema en la tabla de esta sección.

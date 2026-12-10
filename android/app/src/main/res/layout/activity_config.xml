@@ -292,5 +292,33 @@
             android:layout_marginTop="8dp"
             android:text="@string/btn_request_battery_optimization" />
 
+        <Switch
+            android:id="@+id/sw_modo_diagnostico"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="24dp"
+            android:minHeight="48dp"
+            android:text="@string/label_modo_diagnostico"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tv_aviso_modo_diagnostico"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#FFF3CD"
+            android:padding="10dp"
+            android:text="@string/aviso_modo_diagnostico"
+            android:textColor="#664D03"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/btn_abrir_diagnostico"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="@string/btn_abrir_diagnostico" />
+
     </LinearLayout>
 </ScrollView>
