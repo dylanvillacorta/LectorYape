@@ -543,4 +543,98 @@ class ReconocedorNotificacionesTest {
             assertEquals(CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, sinEsquema.categoria)
         }
     }
+
+    @Test
+    fun reconoceRemitentesConCaracteresSustituidosSinAlterarElValor() {
+        data class CasoSustitucion(
+            val texto: String,
+            val esquemaEsperado: String,
+            val remitenteEsperado: String,
+            val montoEsperado: String,
+            val codigoEsperado: String?
+        )
+
+        val casos = listOf(
+            CasoSustitucion(
+                texto = "JUAN CARLOS PEREZ MU#OZ te envió un pago por S/ 8. El cód. de seguridad es: 123",
+                esquemaEsperado = "YAPE_PAGO_CON_CODIGO_V1",
+                remitenteEsperado = "JUAN CARLOS PEREZ MU#OZ",
+                montoEsperado = "8.00",
+                codigoEsperado = "123"
+            ),
+            CasoSustitucion(
+                texto = "MARIA ELENA PE?A te envió un pago por S/ 8.00. El cód. de seguridad es: 456",
+                esquemaEsperado = "YAPE_PAGO_CON_CODIGO_V1",
+                remitenteEsperado = "MARIA ELENA PE?A",
+                montoEsperado = "8.00",
+                codigoEsperado = "456"
+            ),
+            CasoSustitucion(
+                texto = "CARLOS NU\uFFFDEZ te envió un pago por S/ 1,250.50",
+                esquemaEsperado = "YAPE_PAGO_CON_CODIGO_V1",
+                remitenteEsperado = "CARLOS NU\uFFFDEZ",
+                montoEsperado = "1250.50",
+                codigoEsperado = null
+            ),
+            CasoSustitucion(
+                texto = "Yape! JUAN CARLOS PEREZ MU#OZ te envió un pago por S/ 8",
+                esquemaEsperado = "YAPE_PAGO_OTRA_BILLETERA_V1",
+                remitenteEsperado = "JUAN CARLOS PEREZ MU#OZ",
+                montoEsperado = "8.00",
+                codigoEsperado = null
+            ),
+            CasoSustitucion(
+                texto = "Yape! MARIA ELENA PE?A te envió un pago por S/ 8.00",
+                esquemaEsperado = "YAPE_PAGO_OTRA_BILLETERA_V1",
+                remitenteEsperado = "MARIA ELENA PE?A",
+                montoEsperado = "8.00",
+                codigoEsperado = null
+            ),
+            CasoSustitucion(
+                texto = "Yape! CARLOS NU\uFFFDEZ te envió un pago por S/ 1,250.50",
+                esquemaEsperado = "YAPE_PAGO_OTRA_BILLETERA_V1",
+                remitenteEsperado = "CARLOS NU\uFFFDEZ",
+                montoEsperado = "1250.50",
+                codigoEsperado = null
+            )
+        )
+
+        for (caso in casos) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = caso.texto,
+                textoLargo = caso.texto
+            )
+            assertEquals("Debe reconocer: ${caso.texto}", CategoriaReconocimiento.RECONOCIDA, res.categoria)
+            assertEquals(caso.esquemaEsperado, res.esquemaId)
+            assertEquals(caso.remitenteEsperado, res.remitente)
+            assertEquals(caso.montoEsperado, res.monto)
+            assertEquals(caso.codigoEsperado, res.codigoSeguridad)
+        }
+    }
+
+    @Test
+    fun rechazaRemitenteQueEmpiezaConCaracterDeSustitucion() {
+        val invalidos = listOf(
+            "#UAN PEREZ te envió un pago por S/ 8. El cód. de seguridad es: 123",
+            "Yape! #UAN PEREZ te envió un pago por S/ 8.00",
+            "?ARIA LOPEZ te envió un pago por S/ 8.00",
+            "Yape! \uFFFDCARLOS RIOS te envió un pago por S/ 1,250.50"
+        )
+
+        for (texto in invalidos) {
+            val res = ReconocedorNotificaciones.reconocer(
+                paquete = CatalogoEsquemas.PAQUETE_YAPE,
+                titulo = "Confirmación de Pago",
+                texto = texto,
+                textoLargo = null
+            )
+            assertEquals("Debio ser PAQUETE_SIN_ESQUEMA para: $texto", CategoriaReconocimiento.PAQUETE_SIN_ESQUEMA, res.categoria)
+            assertNull(res.esquemaId)
+            assertNull(res.remitente)
+            assertNull(res.monto)
+            assertNull(res.codigoSeguridad)
+        }
+    }
 }
