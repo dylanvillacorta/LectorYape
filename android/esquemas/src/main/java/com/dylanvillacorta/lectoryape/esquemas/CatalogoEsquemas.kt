@@ -8,7 +8,7 @@ object CatalogoEsquemas {
 
     const val PAQUETE_YAPE = "com.bcp.innovacxion.yapeapp"
 
-    private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M}\\p{N} .,'\\u2019&*/-]{0,80}?)"
+    private const val GRUPO_REMITENTE = "(?<remitente>[\\p{L}][\\p{L}\\p{M}\\p{N} .,'\\u2019&*/#?\\uFFFD-]{0,80}?)"
     private const val GRUPO_MONTO = "(?<monto>(?:\\d{1,3}(?:,\\d{3})+|\\d{1,15})(?:\\.\\d{1,2})?)(?!\\.\\d)(?![\\d,])"
     private const val MONEDA_SOLES = "[Ss]/\\.?\\s*"
     private const val GRUPO_CODIGO = "(?<codigo>\\d{3})(?!\\d)"
