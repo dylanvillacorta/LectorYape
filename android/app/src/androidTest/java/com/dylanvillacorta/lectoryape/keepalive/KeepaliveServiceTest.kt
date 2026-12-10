@@ -364,6 +364,40 @@ class KeepaliveServiceTest {
         )
     }
 
+    @Test
+    fun t11_notificacionFijaAbreVisorEventosConYSinFaltantes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val expectedComponent = ComponentName(
+            context,
+            "com.dylanvillacorta.lectoryape.ui.VisorEventosActivity"
+        )
+
+        val launchIntent = KeepaliveService.construirIntentNotificacion(context)
+        assertEquals(expectedComponent, launchIntent.component)
+        assertTrue(
+            "Debe incluir FLAG_ACTIVITY_NEW_TASK",
+            (launchIntent.flags and Intent.FLAG_ACTIVITY_NEW_TASK) != 0
+        )
+        assertTrue(
+            "Debe incluir FLAG_ACTIVITY_CLEAR_TOP",
+            (launchIntent.flags and Intent.FLAG_ACTIVITY_CLEAR_TOP) != 0
+        )
+
+        val conFaltantes = KeepaliveService.construirNotificacionParaEstado(
+            context = context,
+            faltantes = listOf(RequisitoFaltante.CONFIGURACION_SERVIDOR)
+        )
+        assertNotNull(conFaltantes.contentIntent)
+        assertEquals(context.packageName, conFaltantes.contentIntent.creatorPackage)
+
+        val sinFaltantes = KeepaliveService.construirNotificacionParaEstado(
+            context = context,
+            faltantes = emptyList()
+        )
+        assertNotNull(sinFaltantes.contentIntent)
+        assertEquals(context.packageName, sinFaltantes.contentIntent.creatorPackage)
+    }
+
     private fun detenerKeepaliveYEsperar(context: Context) {
         context.stopService(Intent(context, KeepaliveService::class.java))
         esperarCondicion(5_000L) { !KeepaliveService.estaCorriendo() }

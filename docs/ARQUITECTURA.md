@@ -138,7 +138,7 @@ p. ej. `"25.00"`), `codigo` (texto, nulo si el esquema no lo trae), `esquema` (t
 Dos pantallas con Views XML, sin AppCompat ni Material:
 
 - **Visor de eventos (pantalla principal / `LAUNCHER`):** barra superior con botón **Configuración** (abre la pantalla secundaria de Configuración) y título. Debajo, un aviso compacto de una sola línea («Falta configurar: toca para abrir Configuración») visible solo cuando falta algún requisito para capturar o publicar pagos; al tocarlo abre Configuración y si todo está bien permanece oculto (`GONE`). Luego la barra de filtros **Hoy** (por defecto), **Ayer** y **Rango** (fecha y hora con minutos en formato 24 h) calculados en zona `America/Lima` según `post_time`. Muestra el periodo aplicado, un resumen con la cantidad de pagos y la suma de montos en soles (indicando si hay pagos sin monto), un texto breve de ayuda sobre la retención local de 10 días de pagos ya publicados, y la lista (`RecyclerView`) de pagos del periodo, más recientes primero, actualizándose sola desde Room. Los pagos con esquema `PAQUETE_SIN_ESQUEMA` se resaltan en naranja con la etiqueta «Warning no manejado» y muestran el texto crudo.
-- **Configuración (pantalla secundaria):** accesible desde el botón **Configuración** del visor o desde la notificación fija del servicio en primer plano (si se abre desde la notificación sin visor en la pila, al volver atrás abre el visor). Contiene URL del servidor (debe empezar por `https://` en release; `network_security_config` fija
+- **Configuración (pantalla secundaria):** accesible desde el botón **Configuración** del visor o desde su aviso «Falta configurar» (la notificación fija del servicio en primer plano abre siempre el visor). Contiene URL del servidor (debe empezar por `https://` en release; `network_security_config` fija
   `cleartextTrafficPermitted="false"` para todo el tráfico en release, y en debug solo permite `http://` hacia
   `10.0.2.2` y `localhost` para el emulador), token de la app, botón «Probar conexión» (`GET /health` y un latido),
   sección «Borrar notificación de Yape después de» (valor actual, presets `Inmediato`, `5 s`, `10 s`, `30 s`, `60 s`
@@ -155,7 +155,7 @@ Dos pantallas con Views XML, sin AppCompat ni Material:
   guía» que abre un manual corto con los pasos para Android 13 y un botón «Abrir ajustes» que lleva a la pantalla del
   sistema correspondiente.
 - La notificación fija del servicio en primer plano cambia su texto a «Falta activar …» seguido de lo que falta y, al
-  tocarla, abre la pantalla de Configuración.
+  tocarla, abre el visor de eventos (desde cuyo aviso «Falta configurar» o botón se accede a Configuración).
 
 El token se guarda cifrado con una clave AES-GCM del Android Keystore (framework, sin dependencias).
 
